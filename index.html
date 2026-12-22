@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>じゃんけんチップバトル</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #e7f2ea;
+        --card: #ffffff;
+        --ink: #16301f;
+        --muted: #5b7263;
+        --line: #cfe0d4;
+        --felt-1: #1c8a52;
+        --felt-2: #0e5c34;
+        --felt-ink: #ffffff;
+        --felt-muted: #cdeeda;
+        --gold: #f5b301;
+        --gold-ink: #4a3200;
+        --p1: #e5484d;
+        --p2: #2f6fed;
+        --shadow: 0 10px 28px rgba(10, 60, 35, .18);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0a1d13;
+          --card: #132a1c;
+          --ink: #eef7f0;
+          --muted: #a7c2ae;
+          --line: #264433;
+          --felt-1: #14663c;
+          --felt-2: #083d22;
+          --shadow: 0 10px 28px rgba(0, 0, 0, .45);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        -webkit-tap-highlight-color: transparent;
+      }
+      button { font-family: inherit; cursor: pointer; }
+      button:disabled { cursor: not-allowed; }
+      .wrap { max-width: 880px; margin: 0 auto; padding: 14px 14px 28px; }
+
+      /* ---------- scoreboard ---------- */
+      .scoreboard {
+        display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: stretch;
+        margin-bottom: 12px;
+      }
+      .pcard {
+        position: relative; background: var(--card); border: 2px solid var(--line);
+        border-radius: 18px; padding: 10px 14px; box-shadow: var(--shadow); overflow: visible;
+      }
+      .pcard.p1 { border-top: 6px solid var(--p1); }
+      .pcard.p2 { border-top: 6px solid var(--p2); text-align: right; }
+      .pcard .pname { font-weight: 800; font-size: 1.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .pcard .pname .dot { display: inline-block; width: .62em; height: .62em; border-radius: 50%; margin-right: .35em; vertical-align: baseline; }
+      .p1 .dot { background: var(--p1); } .p2 .dot { background: var(--p2); }
+      .pcard .chips { font-size: 1.9rem; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+      .pcard .chips .coin {
+        display: inline-grid; place-items: center; width: 1.05em; height: 1.05em; border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #ffe27a, var(--gold) 65%, #c98f00);
+        border: 3px dashed rgba(255,255,255,.85); color: var(--gold-ink);
+        font-size: .52em; font-weight: 800; vertical-align: .18em; margin-right: .18em;
+      }
+      .pcard .unit { font-size: .85rem; color: var(--muted); font-weight: 700; }
+      .pcard.leading { outline: 3px solid var(--gold); outline-offset: -3px; }
+      .float-delta {
+        position: absolute; top: -8px; font-weight: 800; font-size: 1.5rem; pointer-events: none;
+        animation: floatUp 1.6s ease-out forwards; text-shadow: 0 2px 0 rgba(0,0,0,.15); z-index: 3;
+      }
+      .p1 .float-delta { right: 12px; } .p2 .float-delta { left: 12px; }
+      .float-delta.plus { color: #1c9d57; } .float-delta.minus { color: var(--p1); }
+      @keyframes floatUp { 0% { opacity: 0; transform: translateY(10px) scale(.8);} 18% { opacity: 1; transform: translateY(0) scale(1.12);} 100% { opacity: 0; transform: translateY(-34px) scale(1);} }
+      .vsbox {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        min-width: 74px; padding: 6px 4px;
+      }
+      .vsbox .round { font-weight: 800; font-size: .82rem; color: var(--muted); letter-spacing: .06em; white-space: nowrap; }
+      .vsbox .vs { font-weight: 800; font-size: 1.35rem; font-style: italic; }
+      .vsbox .pool {
+        font-weight: 800; font-size: .78rem; color: var(--muted); white-space: nowrap;
+        padding: 2px 10px; border-radius: 999px; border: 2px solid var(--line); background: var(--card);
+        font-variant-numeric: tabular-nums;
+      }
+      .vsbox .pool.active {
+        color: var(--gold-ink); background: linear-gradient(180deg, #ffd23e, var(--gold));
+        border-color: #c98f00; box-shadow: 0 0 16px rgba(245,179,1,.65);
+      }
+
+      /* ---------- stage ---------- */
+      .stage {
+        position: relative; border-radius: 24px; box-shadow: var(--shadow); overflow: hidden;
+        background:
+          radial-gradient(ellipse 90% 70% at 50% 30%, rgba(255,255,255,.14), transparent 60%),
+          radial-gradient(ellipse at center, var(--felt-1), var(--felt-2) 78%);
+        color: var(--felt-ink);
+        min-height: 540px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 26px 20px 30px; text-align: center;
+      }
+      .stage::before {
+        content: ""; position: absolute; inset: 12px; border: 2px solid rgba(255,255,255,.22);
+        border-radius: 16px; pointer-events: none;
+      }
+      .stage > * { position: relative; z-index: 1; width: 100%; }
+      .stage h1 { font-size: clamp(1.7rem, 6vw, 2.6rem); margin: 0 0 6px; font-weight: 800; letter-spacing: .02em; }
+      .stage h2 { font-size: clamp(1.3rem, 4.6vw, 1.8rem); margin: 0 0 8px; font-weight: 800; }
+      .stage .lead { color: var(--felt-muted); font-weight: 700; margin: 0 auto 18px; max-width: 32em; line-height: 1.65; padding: 0 10px; overflow-wrap: anywhere; }
+      .stage .lead b { color: #fff; }
+      .gold { color: var(--gold); }
+
+      .name-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; }
+      .name-field { display: flex; flex-direction: column; gap: 5px; text-align: left; font-weight: 800; font-size: .85rem; }
+      .name-field input {
+        font: inherit; font-weight: 800; font-size: 1.05rem; width: 168px; padding: 10px 14px;
+        border-radius: 12px; border: 3px solid transparent; background: rgba(255,255,255,.95); color: #16301f;
+      }
+      .name-field.p1 input:focus { outline: none; border-color: var(--p1); }
+      .name-field.p2 input:focus { outline: none; border-color: var(--p2); }
+
+      .rule-chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px; }
+      .rule-chips span {
+        background: rgba(0,0,0,.28); border: 1.5px solid rgba(255,255,255,.35);
+        padding: 6px 14px; border-radius: 999px; font-weight: 800; font-size: .9rem;
+      }
+
+      .big-btn {
+        display: inline-block; border: none; border-radius: 999px; padding: 15px 42px;
+        font-size: 1.2rem; font-weight: 800; background: linear-gradient(180deg, #ffd23e, var(--gold));
+        color: var(--gold-ink); box-shadow: 0 6px 0 #b57f00, 0 12px 22px rgba(0,0,0,.3);
+        transition: transform .08s, box-shadow .08s, filter .15s;
+      }
+      .big-btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 #b57f00, 0 6px 12px rgba(0,0,0,.3); }
+      .big-btn:disabled { background: rgba(255,255,255,.28); color: rgba(255,255,255,.65); box-shadow: none; }
+      .ghost-btn {
+        display: inline-block; border: 2px solid rgba(255,255,255,.55); background: transparent; color: #fff;
+        border-radius: 999px; padding: 11px 28px; font-size: 1rem; font-weight: 800;
+      }
+
+      /* pass screen */
+      .pass-icon { font-size: 3.4rem; line-height: 1; margin-bottom: 10px; }
+      .turn-banner {
+        display: inline-block; font-weight: 800; font-size: 1.05rem; padding: 7px 20px; border-radius: 999px;
+        margin-bottom: 14px; color: #fff;
+      }
+      .turn-banner.p1 { background: var(--p1); } .turn-banner.p2 { background: var(--p2); }
+      .pool-banner {
+        display: inline-block; font-weight: 800; font-size: .98rem; padding: 7px 18px; border-radius: 999px;
+        margin-bottom: 14px; color: var(--gold-ink);
+        background: linear-gradient(180deg, #ffd23e, var(--gold));
+        box-shadow: 0 0 22px rgba(245,179,1,.7);
+      }
+
+      /* secret choice */
+      .choice-label { font-weight: 800; font-size: 1.02rem; margin: 4px 0 10px; }
+      .choice-label .sub { display: block; font-size: .82rem; color: var(--felt-muted); font-weight: 700; margin-top: 2px; }
+      .hands { display: flex; gap: 14px; justify-content: center; margin-bottom: 22px; flex-wrap: wrap; }
+      .hand-btn {
+        width: 118px; height: 118px; border-radius: 50%; border: 5px solid rgba(255,255,255,.4);
+        background: rgba(255,255,255,.94); font-size: 3.4rem; line-height: 1;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        transition: transform .12s, border-color .12s, box-shadow .12s, opacity .12s;
+      }
+      .hand-btn .hname { font-size: .85rem; font-weight: 800; color: #33503c; }
+      .hand-btn.selected { border-color: var(--gold); transform: scale(1.1); box-shadow: 0 0 0 5px rgba(245,179,1,.45), 0 12px 24px rgba(0,0,0,.35); }
+      .hands.picked .hand-btn:not(.selected) { opacity: .55; }
+
+      .bet-grid { display: flex; gap: 9px; justify-content: center; flex-wrap: wrap; max-width: 480px; margin: 0 auto 8px; }
+      .bet-chip {
+        width: 58px; height: 58px; border-radius: 50%; font-size: 1.15rem; font-weight: 800; color: #fff;
+        border: 4px dashed rgba(255,255,255,.9); display: grid; place-items: center;
+        transition: transform .12s, box-shadow .12s, opacity .12s; text-shadow: 0 1px 2px rgba(0,0,0,.4);
+      }
+      .bet-chip.t1 { background: #2f6fed; } .bet-chip.t2 { background: #12a150; }
+      .bet-chip.t3 { background: #e5484d; } .bet-chip.t4 { background: #191919; color: var(--gold); }
+      .bet-chip.selected { transform: scale(1.18) translateY(-4px); box-shadow: 0 0 0 4px var(--gold), 0 12px 20px rgba(0,0,0,.4); }
+      .bet-grid.picked .bet-chip:not(.selected) { opacity: .6; }
+      .bet-note { font-weight: 800; color: var(--felt-muted); margin: 6px 0 20px; min-height: 1.5em; }
+      .bet-note b { color: var(--gold); font-size: 1.08em; }
+
+      /* reveal */
+      .duel { display: flex; align-items: center; justify-content: center; gap: clamp(10px, 5vw, 44px); margin: 8px 0 16px; }
+      .duelist { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 150px; }
+      .duelist .dname { font-weight: 800; font-size: 1rem; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .duelist .dhand {
+        width: 132px; height: 132px; border-radius: 50%; background: rgba(255,255,255,.95);
+        border: 6px solid rgba(255,255,255,.4); display: grid; place-items: center; font-size: 4rem; line-height: 1;
+      }
+      .duelist.p1 .dhand { border-color: var(--p1); } .duelist.p2 .dhand { border-color: var(--p2); }
+      .duelist.winner .dhand { border-color: var(--gold); box-shadow: 0 0 0 6px rgba(245,179,1,.5), 0 0 44px rgba(245,179,1,.75); }
+      .duelist.loser .dhand { opacity: .5; filter: grayscale(.7); }
+      .duelist .dbet { font-weight: 800; font-size: .95rem; background: rgba(0,0,0,.3); padding: 4px 14px; border-radius: 999px; min-height: 1.9em; }
+      .duelist .dbet .stake-tag { color: var(--gold); }
+      .shake { animation: shake .32s ease-in-out infinite alternate; }
+      @keyframes shake { from { transform: translateY(-7px) rotate(-4deg);} to { transform: translateY(7px) rotate(4deg);} }
+      .pop { animation: pop .38s cubic-bezier(.2,1.6,.4,1); }
+      @keyframes pop { 0% { transform: scale(.4);} 100% { transform: scale(1);} }
+      .call-text { font-size: clamp(1.5rem, 6vw, 2.2rem); font-weight: 800; min-height: 1.35em; margin: 0 0 6px; }
+      .result-line { font-size: 1.12rem; font-weight: 800; min-height: 1.6em; margin: 0 0 14px; color: var(--felt-muted); }
+      .result-line b { color: #fff; }
+      .mult-badge {
+        display: inline-grid; place-items: center; min-width: 150px; padding: 10px 26px; border-radius: 18px;
+        background: rgba(0,0,0,.35); border: 3px solid rgba(255,255,255,.4);
+        font-size: 2rem; font-weight: 800; margin-bottom: 20px; min-height: 76px;
+      }
+      .mult-badge.x2 { border-color: #7db4ff; color: #bcd8ff; }
+      .mult-badge.x5 { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 36px rgba(245,179,1,.8); }
+      .mult-badge.x10 { border-color: #ff5da2; color: #ffb3d1; box-shadow: 0 0 48px rgba(255,93,162,.95), inset 0 0 24px rgba(255,93,162,.35); }
+      .mult-badge .mult-sub { display: block; font-size: .8rem; font-weight: 800; color: var(--felt-muted); letter-spacing: .1em; }
+      .trophy { font-size: 4.2rem; line-height: 1.1; }
+
+      /* ---------- below stage ---------- */
+      .below { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 14px; }
+      @media (min-width: 720px) { .below { grid-template-columns: 1.4fr 1fr; align-items: start; } }
+      .panel { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 14px 18px; box-shadow: var(--shadow); }
+      .panel h3 { margin: 0 0 10px; font-size: 1rem; font-weight: 800; }
+      .history { list-style: none; margin: 0; padding: 0; max-height: 196px; overflow-y: auto; }
+      .history li {
+        display: flex; justify-content: space-between; gap: 10px; padding: 7px 2px;
+        border-bottom: 1px dashed var(--line); font-weight: 700; font-size: .92rem; font-variant-numeric: tabular-nums;
+      }
+      .history li:last-child { border-bottom: none; }
+      .history .empty { color: var(--muted); justify-content: flex-start; }
+      .history .move { font-weight: 800; white-space: nowrap; }
+      .panel details summary { font-weight: 800; cursor: pointer; padding: 4px 0; }
+      .panel details ul { margin: 8px 0 4px; padding-left: 1.25em; line-height: 1.75; font-weight: 600; font-size: .94rem; }
+      .controls { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+      .ctl-btn {
+        border: 2px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px;
+        padding: 9px 20px; font-weight: 800; font-size: .95rem;
+      }
+      .ctl-btn.danger-confirm { border-color: var(--p1); color: var(--p1); }
+
+      .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; }
+      .confetti i { position: absolute; top: -16px; width: 10px; height: 16px; border-radius: 2px; animation: fall linear forwards; }
+      @keyframes fall { to { transform: translateY(110vh) rotate(720deg); opacity: .9; } }
+
+      @media (max-width: 560px) {
+        .wrap { padding: 10px 10px 24px; }
+        .pcard { padding: 8px 11px; border-radius: 14px; }
+        .pcard .chips { font-size: 1.5rem; }
+        .pcard .pname { font-size: .9rem; }
+        .vsbox { min-width: 56px; }
+        .vsbox .pool { font-size: .7rem; padding: 2px 7px; }
+        .stage { min-height: 540px; padding: 22px 12px 26px; border-radius: 20px; }
+        .hand-btn { width: 98px; height: 98px; font-size: 2.8rem; }
+        .bet-chip { width: 54px; height: 54px; }
+        .duelist { width: 128px; }
+        .duelist .dhand { width: 112px; height: 112px; font-size: 3.4rem; }
+        .name-field input { width: 148px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .shake, .pop, .float-delta, .confetti i { animation: none !important; }
+        * { transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="scoreboard" aria-label="チップの残り">
+        <div class="pcard p1" id="pcard0">
+          <div class="pname"><span class="dot"></span><span id="pname0">プレイヤー1</span></div>
+          <div class="chips"><span class="coin">C</span><span id="chips0">100</span><span class="unit"> 枚</span></div>
+        </div>
+        <div class="vsbox">
+          <div class="round" id="roundLabel">ROUND 1</div>
+          <div class="vs">VS</div>
+          <div class="pool" id="poolLabel">プール 0枚</div>
+        </div>
+        <div class="pcard p2" id="pcard1">
+          <div class="pname"><span class="dot"></span><span id="pname1">プレイヤー2</span></div>
+          <div class="chips"><span class="coin">C</span><span id="chips1">100</span><span class="unit"> 枚</span></div>
+        </div>
+      </section>
+
+      <section class="stage" id="stage" aria-live="off"></section>
+
+      <div class="below">
+        <section class="panel">
+          <h3>対戦の記録</h3>
+          <ul class="history" id="history"><li class="empty">まだ勝負は始まってないよ</li></ul>
+        </section>
+        <section class="panel">
+          <details>
+            <summary>ルール</summary>
+            <ul>
+              <li>2人ともチップ100枚からスタート。相手のチップを全部奪ったら勝ち！</li>
+              <li>1つの画面を渡し合って遊ぶよ。自分の番に、手（グー・チョキ・パー）と賭け金（1〜10枚）を相手に見えないように選んでね。2人とも選び終わったらReady画面で止まるから、2人で画面を見てから開始ボタンを押してね。</li>
+              <li>勝負の賭け金は、2人の賭け金のうち<b>大きい方</b>になる。10枚かけると相手も10枚勝負に引きずり込める！</li>
+              <li>勝敗が決まったら倍率ルーレット：×1が75%、×2が20%、×5が4%、×10が1%。賭け金×倍率のチップが負けた人から勝った人へ動くよ。プールがあるときは、プール分も上乗せで総取り！</li>
+              <li>あいこのときは、その勝負の賭け金（大きい方）がプールに貯まるよ。あいこが続くほどプールが増えて、次に勝った人がプールも全部総取り！</li>
+              <li>動くチップは、負けた人の残りチップが上限。全チップ勝負になることもあるよ。</li>
+            </ul>
+          </details>
+          <div class="controls">
+            <button type="button" class="ctl-btn" id="soundBtn">音：ON</button>
+            <button type="button" class="ctl-btn" id="resetBtn">最初から</button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+        var HANDS = [
+          { id: "gu", emoji: "✊", name: "グー", beats: "choki" },
+          { id: "choki", emoji: "✌️", name: "チョキ", beats: "pa" },
+          { id: "pa", emoji: "✋", name: "パー", beats: "gu" }
+        ];
+        var START_CHIPS = 100, MAX_BET = 10;
+        var stage = document.getElementById("stage");
+        var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var SPEED = reduced ? 0.25 : 1;
+
+        var players, round, firstPlayer, turnPos, choices, lastBet, pool = 0, soundOn = true, busy = false, timers = [];
+
+        function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+          });
+        }
+        function handById(id) { for (var i = 0; i < HANDS.length; i++) if (HANDS[i].id === id) return HANDS[i]; }
+        function later(fn, ms) { timers.push(setTimeout(fn, ms * SPEED)); }
+        function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+        /* ---------- sound (synthesized, no files) ---------- */
+        var audioCtx = null;
+        function tone(freq, dur, delay, type, vol) {
+          if (!soundOn) return;
+          try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+            var t = audioCtx.currentTime + (delay || 0);
+            var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+            osc.type = type || "triangle"; osc.frequency.value = freq;
+            gain.gain.setValueAtTime(vol || 0.16, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(t); osc.stop(t + dur + 0.02);
+          } catch (e) { /* sound is decoration */ }
+        }
+        function sClick() { tone(660, 0.07, 0, "triangle", 0.1); }
+        function sConfirm() { tone(523, 0.1, 0); tone(784, 0.14, 0.09); }
+        function sCall(n) { tone(440 + n * 110, 0.12, 0, "square", 0.07); }
+        function sWin(big) {
+          var notes = big ? [523, 659, 784, 1047, 784, 1047, 1319] : [523, 659, 784, 1047];
+          notes.forEach(function (f, i) { tone(f, 0.22, i * 0.11, "triangle", 0.16); });
+        }
+        function sDraw() { tone(392, 0.16, 0); tone(392, 0.2, 0.18); }
+
+        /* ---------- scoreboard ---------- */
+        function renderPool() {
+          var el = document.getElementById("poolLabel");
+          el.textContent = "プール " + pool + "枚";
+          el.classList.toggle("active", pool > 0);
+        }
+        function poolBannerHtml() {
+          if (!pool) return "";
+          return '<div><span class="pool-banner">プール <b>' + pool + '枚</b> ― 次に勝った人が総取り！</span></div>';
+        }
+        function renderScoreboard() {
+          for (var i = 0; i < 2; i++) {
+            document.getElementById("pname" + i).textContent = players[i].name;
+            document.getElementById("chips" + i).textContent = players[i].chips;
+          }
+          document.getElementById("roundLabel").textContent = "ROUND " + round;
+          renderPool();
+          var lead = players[0].chips === players[1].chips ? -1 : (players[0].chips > players[1].chips ? 0 : 1);
+          for (var j = 0; j < 2; j++) {
+            document.getElementById("pcard" + j).classList.toggle("leading", lead === j && players[j].chips > 0);
+          }
+        }
+        function animateChips(idx, from, to) {
+          var el = document.getElementById("chips" + idx);
+          var start = null, dur = 850 * SPEED;
+          function step(ts) {
+            if (!start) start = ts;
+            var p = Math.min(1, (ts - start) / dur);
+            el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)));
+            if (p < 1) requestAnimationFrame(step); else renderScoreboard();
+          }
+          requestAnimationFrame(step);
+        }
+        function floatDelta(idx, amount) {
+          var card = document.getElementById("pcard" + idx);
+          var s = document.createElement("span");
+          s.className = "float-delta " + (amount >= 0 ? "plus" : "minus");
+          s.textContent = (amount >= 0 ? "+" : "") + amount;
+          card.appendChild(s);
+          setTimeout(function () { s.remove(); }, 1700);
+        }
+        function confetti(n) {
+          if (reduced) return;
+          var box = document.createElement("div"); box.className = "confetti";
+          var colors = ["#f5b301", "#e5484d", "#2f6fed", "#12a150", "#ffffff"];
+          for (var i = 0; i < n; i++) {
+            var p = document.createElement("i");
+            p.style.left = Math.random() * 100 + "vw";
+            p.style.background = colors[i % colors.length];
+            p.style.animationDuration = (1.6 + Math.random() * 1.6) + "s";
+            p.style.animationDelay = (Math.random() * 0.5) + "s";
+            p.style.transform = "rotate(" + Math.random() * 360 + "deg)";
+            box.appendChild(p);
+          }
+          document.body.appendChild(box);
+          setTimeout(function () { box.remove(); }, 4200);
+        }
+
+        /* ---------- history ---------- */
+        function addHistory(html) {
+          var list = document.getElementById("history");
+          var empty = list.querySelector(".empty");
+          if (empty) empty.remove();
+          var li = document.createElement("li");
+          li.innerHTML = html;
+          list.insertBefore(li, list.firstChild);
+        }
+
+        /* ---------- phases ---------- */
+        function newGame(keepNames) {
+          clearTimers(); busy = false;
+          var names = keepNames && players ? [players[0].name, players[1].name] : ["プレイヤー1", "プレイヤー2"];
+          players = [{ name: names[0], chips: START_CHIPS }, { name: names[1], chips: START_CHIPS }];
+          round = 1; firstPlayer = 0; choices = [null, null]; lastBet = [5, 5]; pool = 0;
+          document.getElementById("history").innerHTML = '<li class="empty">まだ勝負は始まってないよ</li>';
+          renderScoreboard();
+          showStart();
+        }
+
+        function showStart() {
+          stage.innerHTML =
+            '<div>' +
+              '<h1>じゃんけん<br>チップバトル</h1>' +
+              '<p class="lead">チップ<b>100枚</b>ずつ持って、じゃんけん勝負！<br>勝った人が、負けた人からチップを奪うよ。</p>' +
+              '<div class="name-row">' +
+                '<label class="name-field p1">プレイヤー1の名前<input id="name0" maxlength="8" value="' + esc(players[0].name) + '" autocomplete="off"></label>' +
+                '<label class="name-field p2">プレイヤー2の名前<input id="name1" maxlength="8" value="' + esc(players[1].name) + '" autocomplete="off"></label>' +
+              '</div>' +
+              '<div class="rule-chips"><span>賭け金 1〜10枚</span><span>大きい方で勝負</span><span>倍率 ×1 / ×2 / ×5 / ×10</span><span>あいこはプール総取り！</span></div>' +
+              '<button type="button" class="big-btn" id="startBtn">ゲームスタート！</button>' +
+              '<p class="lead" style="margin-top:18px;font-size:.92rem">1つの画面を渡し合って遊んでね。<br>選んだ手と賭け金は、相手には見えないよ。</p>' +
+            '</div>';
+          document.getElementById("startBtn").addEventListener("click", function () {
+            var n0 = document.getElementById("name0").value.trim();
+            var n1 = document.getElementById("name1").value.trim();
+            players[0].name = n0 || "プレイヤー1";
+            players[1].name = n1 || "プレイヤー2";
+            renderScoreboard(); sConfirm();
+            startRound();
+          });
+        }
+
+        function startRound() {
+          choices = [null, null];
+          turnPos = 0;
+          showPass(currentPlayer());
+        }
+        function currentPlayer() { return turnPos === 0 ? firstPlayer : 1 - firstPlayer; }
+
+        function showPass(idx) {
+          var p = players[idx];
+          stage.innerHTML =
+            '<div>' +
+              '<div class="pass-icon" aria-hidden="true">🙈</div>' +
+              '<div><span class="turn-banner p' + (idx + 1) + '">' + esc(p.name) + ' の番</span></div>' +
+              poolBannerHtml() +
+              '<h2>画面を ' + esc(p.name) + ' に渡してね</h2>' +
+              '<p class="lead">相手は見ちゃダメ！<br>' + esc(p.name) + ' だけが画面を見て、手と賭け金を選ぶよ。</p>' +
+              '<button type="button" class="big-btn" id="readyBtn">わたしの番！ 選ぶ</button>' +
+            '</div>';
+          document.getElementById("readyBtn").addEventListener("click", function () { sClick(); showChoice(idx); });
+        }
+
+        function showChoice(idx) {
+          var p = players[idx];
+          var selHand = null, selBet = lastBet[idx];
+          var betBtns = "";
+          for (var b = 1; b <= MAX_BET; b++) {
+            var tier = b <= 3 ? "t1" : b <= 6 ? "t2" : b <= 9 ? "t3" : "t4";
+            betBtns += '<button type="button" class="bet-chip ' + tier + (b === selBet ? " selected" : "") +
+              '" data-bet="' + b + '" aria-label="賭け金' + b + '枚">' + b + '</button>';
+          }
+          var handBtns = HANDS.map(function (h) {
+            return '<button type="button" class="hand-btn" data-hand="' + h.id + '" aria-label="' + h.name + '">' +
+              '<span aria-hidden="true">' + h.emoji + '</span><span class="hname">' + h.name + '</span></button>';
+          }).join("");
+          stage.innerHTML =
+            '<div>' +
+              '<div><span class="turn-banner p' + (idx + 1) + '">' + esc(p.name) + ' の番 ・ ヒミツに選んでね</span></div>' +
+              poolBannerHtml() +
+              '<p class="choice-label">① どの手を出す？</p>' +
+              '<div class="hands" id="hands">' + handBtns + '</div>' +
+              '<p class="choice-label">② 何枚かける？<span class="sub">2人のうち大きい方の賭け金で勝負になるよ</span></p>' +
+              '<div class="bet-grid picked" id="betGrid">' + betBtns + '</div>' +
+              '<p class="bet-note" id="betNote"></p>' +
+              '<button type="button" class="big-btn" id="confirmBtn" disabled>手を選んでね</button>' +
+            '</div>';
+
+          var note = document.getElementById("betNote");
+          var confirmBtn = document.getElementById("confirmBtn");
+          function refreshNote() {
+            note.innerHTML = selBet + '枚かけると、倍率しだいで最大 <b>' + (selBet * 10) + '枚</b>' +
+              (pool > 0 ? '＋プール<b>' + pool + '枚</b>' : '') + ' 動くかも！';
+          }
+          refreshNote();
+
+          stage.querySelectorAll(".hand-btn").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              selHand = btn.getAttribute("data-hand"); sClick();
+              stage.querySelectorAll(".hand-btn").forEach(function (x) { x.classList.toggle("selected", x === btn); });
+              document.getElementById("hands").classList.add("picked");
+              confirmBtn.disabled = false;
+              confirmBtn.textContent = "決定！ 画面を隠す";
+            });
+          });
+          stage.querySelectorAll(".bet-chip").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              selBet = parseInt(btn.getAttribute("data-bet"), 10); sClick();
+              stage.querySelectorAll(".bet-chip").forEach(function (x) { x.classList.toggle("selected", x === btn); });
+              refreshNote();
+            });
+          });
+          confirmBtn.addEventListener("click", function () {
+            if (!selHand || busy) return;
+            choices[idx] = { hand: selHand, bet: selBet };
+            lastBet[idx] = selBet;
+            sConfirm();
+            if (turnPos === 0) { turnPos = 1; showPass(currentPlayer()); }
+            else showReady();
+          });
+        }
+
+        function showReady() {
+          stage.innerHTML =
+            '<div>' +
+              '<p class="call-text" role="status">READY?</p>' +
+              '<div class="duel">' +
+                duelistHtml(0, "？", "選択済み ✓") +
+                '<div class="vs" style="font-weight:800;font-style:italic;font-size:1.3rem">VS</div>' +
+                duelistHtml(1, "？", "選択済み ✓") +
+              '</div>' +
+              poolBannerHtml() +
+              '<p class="lead">2人とも選び終わったよ！<br>画面を真ん中に置いて、2人で見てね。</p>' +
+              '<button type="button" class="big-btn" id="battleStartBtn">勝負スタート！</button>' +
+            '</div>';
+          document.getElementById("battleStartBtn").addEventListener("click", function () { sConfirm(); showReveal(); });
+        }
+
+        function duelistHtml(idx, handEmoji, betHtml) {
+          return '<div class="duelist p' + (idx + 1) + '" id="duelist' + idx + '">' +
+            '<div class="dname">' + esc(players[idx].name) + '</div>' +
+            '<div class="dhand" id="dhand' + idx + '"><span aria-hidden="true">' + handEmoji + '</span></div>' +
+            '<div class="dbet" id="dbet' + idx + '">' + betHtml + '</div></div>';
+        }
+
+        function showReveal() {
+          busy = true;
+          stage.innerHTML =
+            '<div>' +
+              '<p class="call-text" id="callText" role="status">2人とも画面を見てね</p>' +
+              '<div class="duel">' +
+                duelistHtml(0, "✊", "賭け金 ヒミツ") +
+                '<div class="vs" style="font-weight:800;font-style:italic;font-size:1.3rem">VS</div>' +
+                duelistHtml(1, "✊", "賭け金 ヒミツ") +
+              '</div>' +
+              '<p class="result-line" id="resultLine"></p>' +
+              '<div id="multArea"></div>' +
+              '<div id="nextArea"></div>' +
+            '</div>';
+          var call = document.getElementById("callText");
+          var hands = [document.getElementById("dhand0"), document.getElementById("dhand1")];
+          later(function () {
+            call.textContent = "じゃん…";
+            hands.forEach(function (h) { h.classList.add("shake"); });
+            sCall(0);
+          }, 650);
+          later(function () { call.textContent = "けん…"; sCall(1); }, 1250);
+          later(function () {
+            call.textContent = "ぽん！"; sCall(2);
+            hands.forEach(function (h, i) {
+              h.classList.remove("shake"); h.classList.add("pop");
+              h.innerHTML = '<span aria-hidden="true">' + handById(choices[i].hand).emoji + '</span>';
+            });
+            judge();
+          }, 1850);
+        }
+
+        function judge() {
+          var h0 = handById(choices[0].hand), h1 = handById(choices[1].hand);
+          var result = document.getElementById("resultLine");
+          var stake = Math.max(choices[0].bet, choices[1].bet);
+          for (var i = 0; i < 2; i++) {
+            var isStake = choices[i].bet === stake;
+            document.getElementById("dbet" + i).innerHTML =
+              "賭け金 " + choices[i].bet + "枚" + (isStake ? ' <span class="stake-tag">← 勝負はこれ！</span>' : "");
+          }
+          if (h0.id === h1.id) {
+            pool += stake;
+            renderPool();
+            document.getElementById("callText").textContent = "あいこ！";
+            result.innerHTML = "賭け金 <b>" + stake + "枚</b> がプールされたよ！<br>" +
+              "プール合計 <b class=\"gold\">" + pool + "枚</b> ― 次に勝った人が総取り！";
+            sDraw();
+            addHistory("<span>R" + round + " " + h0.emoji + " vs " + h1.emoji + " あいこ（賭け" + stake + "）</span><span class=\"move\">プール" + pool + "枚</span>");
+            showNext("もう一回勝負！", function () { startRound(); });
+            return;
+          }
+          var winner = h0.beats === h1.id ? 0 : 1;
+          var loser = 1 - winner;
+          document.getElementById("duelist" + winner).classList.add("winner");
+          document.getElementById("duelist" + loser).classList.add("loser");
+          document.getElementById("callText").textContent = players[winner].name + " の勝ち！";
+          result.innerHTML = "勝負の賭け金は <b>" + stake + "枚</b>" +
+            (pool > 0 ? "＋プール <b>" + pool + "枚</b>総取り" : "") + "。倍率ルーレット、回るよ…";
+          later(function () { roulette(winner, loser, stake); }, 1000);
+        }
+
+        function roulette(winner, loser, stake) {
+          var area = document.getElementById("multArea");
+          var r = Math.random();
+          var mult = r < 0.01 ? 10 : r < 0.05 ? 5 : r < 0.25 ? 2 : 1;
+          area.innerHTML = '<div class="mult-badge" id="multBadge"><span><span class="mult-sub">倍率ルーレット</span><span id="multNum">×？</span></span></div>';
+          var badge = document.getElementById("multBadge");
+          var num = document.getElementById("multNum");
+          var seq = [1, 2, 5, 10, 1, 5, 2, 1, 10, 2, 5, 1, 2];
+          var step = 0;
+          (function spin() {
+            if (step < seq.length) {
+              num.textContent = "×" + seq[step];
+              badge.className = "mult-badge" + (seq[step] === 10 ? " x10" : seq[step] === 5 ? " x5" : seq[step] === 2 ? " x2" : "");
+              tone(500 + step * 45, 0.06, 0, "square", 0.06);
+              step++;
+              later(spin, 70 + step * step * 4);
+            } else {
+              num.textContent = "×" + mult;
+              badge.className = "mult-badge pop" + (mult === 10 ? " x10" : mult === 5 ? " x5" : mult === 2 ? " x2" : "");
+              settle(winner, loser, stake, mult);
+            }
+          })();
+        }
+
+        function settle(winner, loser, stake, mult) {
+          var pooled = pool;
+          var won = stake * mult + pooled;
+          var move = Math.min(won, players[loser].chips);
+          pool = 0; renderPool();
+          var result = document.getElementById("resultLine");
+          var capped = won > players[loser].chips;
+          if (mult === 10) { confetti(140); result.innerHTML = '<span style="color:#ff8fbf;font-size:1.35em">×10 超大当たり！！！</span> '; }
+          else if (mult === 5) { confetti(70); result.innerHTML = '<span class="gold" style="font-size:1.25em">×5 大当たり！！</span> '; }
+          else if (mult === 2) { confetti(30); result.innerHTML = '<b>×2 きた！</b> '; }
+          else if (pooled > 0) { confetti(40); result.innerHTML = '<b>プール総取り！</b> '; }
+          else result.innerHTML = "";
+          result.innerHTML += esc(players[loser].name) + " から " + esc(players[winner].name) +
+            " へ <b>" + move + "枚</b> 移動！" +
+            (pooled > 0 ? "（賭け金" + stake + "×" + mult + "＋プール" + pooled + "枚）" : "") +
+            (capped ? "（全チップ！）" : "");
+          sWin(mult >= 5);
+
+          var fromW = players[winner].chips, fromL = players[loser].chips;
+          players[winner].chips += move;
+          players[loser].chips -= move;
+          floatDelta(winner, move);
+          floatDelta(loser, -move);
+          animateChips(winner, fromW, players[winner].chips);
+          animateChips(loser, fromL, players[loser].chips);
+
+          var h0 = handById(choices[0].hand), h1 = handById(choices[1].hand);
+          addHistory(
+            "<span>R" + round + " " + h0.emoji + " vs " + h1.emoji + " " + esc(players[winner].name) +
+            "の勝ち（賭け" + stake + "×" + mult + (pooled > 0 ? "＋プール" + pooled : "") + "）</span><span class=\"move\">" + move + "枚移動</span>"
+          );
+
+          later(function () {
+            if (players[loser].chips <= 0) showGameOver(winner);
+            else showNext("次のラウンドへ", function () {
+              round++; firstPlayer = 1 - firstPlayer;
+              renderScoreboard(); startRound();
+            });
+          }, 1100);
+        }
+
+        function showNext(label, fn) {
+          busy = false;
+          var area = document.getElementById("nextArea");
+          area.innerHTML = '<button type="button" class="big-btn" id="nextBtn">' + label + '</button>';
+          document.getElementById("nextBtn").addEventListener("click", function () { sClick(); fn(); });
+        }
+
+        function showGameOver(winner) {
+          busy = false;
+          renderScoreboard();
+          confetti(120);
+          sWin(true);
+          stage.innerHTML =
+            '<div>' +
+              '<div class="trophy" aria-hidden="true">🏆</div>' +
+              '<h1>' + esc(players[winner].name) + ' の優勝！</h1>' +
+              '<p class="lead">チップ <b>' + players[winner].chips + '枚</b> を全部集めたよ。<br>' +
+                esc(players[0].name) + ' ' + players[0].chips + '枚 ― ' + players[1].chips + '枚 ' + esc(players[1].name) +
+                '（' + round + 'ラウンド）</p>' +
+              '<button type="button" class="big-btn" id="rematchBtn">もう一回遊ぶ</button>' +
+            '</div>';
+          document.getElementById("rematchBtn").addEventListener("click", function () { sConfirm(); newGame(true); });
+        }
+
+        /* ---------- footer controls ---------- */
+        var soundBtn = document.getElementById("soundBtn");
+        soundBtn.addEventListener("click", function () {
+          soundOn = !soundOn;
+          soundBtn.textContent = "音：" + (soundOn ? "ON" : "OFF");
+          if (soundOn) sClick();
+        });
+        var resetBtn = document.getElementById("resetBtn");
+        var resetArmed = false, resetTimer = null;
+        resetBtn.addEventListener("click", function () {
+          if (!resetArmed) {
+            resetArmed = true;
+            resetBtn.textContent = "本当に最初から？";
+            resetBtn.classList.add("danger-confirm");
+            resetTimer = setTimeout(function () {
+              resetArmed = false; resetBtn.textContent = "最初から"; resetBtn.classList.remove("danger-confirm");
+            }, 3000);
+          } else {
+            clearTimeout(resetTimer);
+            resetArmed = false; resetBtn.textContent = "最初から"; resetBtn.classList.remove("danger-confirm");
+            newGame(true);
+          }
+        });
+
+        newGame(false);
+      })();
+    </script>
+  </body>
+</html>
