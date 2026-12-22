@@ -333,7 +333,7 @@
               <li>2人ともチップ100枚からスタート。相手のチップを全部奪ったら勝ち！</li>
               <li>2人対戦では1つの画面を渡し合って遊ぶよ。自分の番に、手（グー・チョキ・パー）と賭け金（1〜10枚）を相手に見えないように選んでね。2人とも選び終わったらReady画面で止まるから、2人で画面を見てから開始ボタンを押してね。</li>
               <li>勝負の賭け金は、2人の賭け金のうち<b>大きい方</b>になる。10枚かけると相手も10枚勝負に引きずり込める！</li>
-              <li>勝敗が決まったら倍率ルーレット：×1が75%、×2が20%、×5が4%、×10が1%。賭け金×倍率のチップが負けた人から勝った人へ動くよ。プールがあるときは、プール分も上乗せで総取り！</li>
+              <li>勝敗が決まったら倍率ルーレット：×1が70%、×2が20%、×5が7%、×10が3%。賭け金×倍率のチップが負けた人から勝った人へ動くよ。プールがあるときは、プール分も上乗せで総取り！</li>
               <li>あいこのときは、その勝負の賭け金（大きい方）がプールに貯まるよ。あいこが続くほどプールが増えて、次に勝った人がプールも全部総取り！</li>
               <li>動くチップは、負けた人の残りチップが上限。全チップ勝負になることもあるよ。</li>
               <li>COM対戦では1人でCOMと勝負できるよ。COMの手はランダムで、あなたの選んだ手は見ていないよ。「つよい」COMは、あなたの過去の手のクセを少し読んで、勝負どころでは大きく賭けてくる！</li>
@@ -876,7 +876,7 @@
           var r = Math.random();
           // Online: the multiplier is derived from both players' committed nonces,
           // so both screens agree and neither side can pick it after seeing the hands.
-          var mult = (mode === "online" && net.mult) ? net.mult : (r < 0.01 ? 10 : r < 0.05 ? 5 : r < 0.25 ? 2 : 1);
+          var mult = (mode === "online" && net.mult) ? net.mult : (r < 0.03 ? 10 : r < 0.10 ? 5 : r < 0.30 ? 2 : 1);
           area.innerHTML = '<div class="mult-badge" id="multBadge"><span><span class="mult-sub">倍率ルーレット</span><span id="multNum">×？</span></span></div>';
           var badge = document.getElementById("multBadge");
           var num = document.getElementById("multNum");
@@ -1598,7 +1598,7 @@
           ].join("|")).then(function (hash) {
             if (!isCurrentOnlineSession(session) || net.matchId !== matchId || net.attempt !== attempt) return;
             var value = parseInt(hash.slice(0, 8), 16) / 4294967296;
-            net.mult = value < 0.01 ? 10 : value < 0.05 ? 5 : value < 0.25 ? 2 : 1;
+            net.mult = value < 0.03 ? 10 : value < 0.10 ? 5 : value < 0.30 ? 2 : 1;
             net.multComputing = false;
             net.phase = "ready";
             showReady();
