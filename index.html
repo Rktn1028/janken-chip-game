@@ -77,6 +77,10 @@
         font-size: .52em; font-weight: 800; vertical-align: .18em; margin-right: .18em;
       }
       .pcard .unit { font-size: .85rem; color: var(--muted); font-weight: 700; }
+      .pcard .allin-badge { font-size: .78rem; font-weight: 800; color: var(--muted); margin-top: 2px; }
+      .pcard .allin-badge.available { color: #9a6b00; }
+      @media (prefers-color-scheme: dark) { .pcard .allin-badge.available { color: var(--gold); } }
+      .pcard .allin-badge.used { opacity: .55; text-decoration: line-through; }
       .pcard.leading { outline: 3px solid var(--gold); outline-offset: -3px; }
       .float-delta {
         position: absolute; top: -8px; font-weight: 800; font-size: 1.5rem; pointer-events: none;
@@ -147,6 +151,9 @@
         transition: border-color .12s, background .12s, box-shadow .12s;
       }
       .level-btn.selected { border-color: var(--gold); background: rgba(245,179,1,.22); box-shadow: 0 0 0 3px rgba(245,179,1,.35); }
+      .round-select { margin-bottom: 18px; }
+      .round-select .round-label { font-weight: 800; font-size: .92rem; margin-bottom: 8px; }
+      .round-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
       .online-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px; }
       .online-status { font-weight: 800; color: var(--felt-muted); margin: 8px auto 16px; min-height: 1.5em; line-height: 1.6; max-width: 34em; }
@@ -222,6 +229,13 @@
       .bet-chip.selected { transform: scale(1.18) translateY(-4px); box-shadow: 0 0 0 4px var(--gold), 0 12px 20px rgba(0,0,0,.4); }
       .bet-grid.picked .bet-chip:not(.selected) { opacity: .6; }
       .bet-note { font-weight: 800; color: var(--felt-muted); margin: 6px 0 20px; min-height: 1.5em; }
+      .allin-btn {
+        display: inline-block; border: 3px solid var(--gold); border-radius: 999px; padding: 11px 26px;
+        font-size: 1.05rem; font-weight: 800; color: var(--gold); background: rgba(0,0,0,.45);
+        transition: transform .12s, box-shadow .12s, background .12s, color .12s;
+      }
+      .allin-btn.selected { background: linear-gradient(180deg, #ff5da2, #e5484d); border-color: #fff; color: #fff; transform: scale(1.06); box-shadow: 0 0 0 4px rgba(245,179,1,.55), 0 12px 24px rgba(0,0,0,.4); }
+      .allin-btn:disabled { border-color: rgba(255,255,255,.3); color: rgba(255,255,255,.45); background: rgba(0,0,0,.2); text-decoration: line-through; }
       .bet-note b { color: var(--gold); font-size: 1.08em; }
 
       /* reveal */
@@ -307,15 +321,17 @@
         <div class="pcard p1" id="pcard0">
           <div class="pname"><span class="dot"></span><span id="pname0">プレイヤー1</span></div>
           <div class="chips"><span class="coin">C</span><span id="chips0">100</span><span class="unit"> 枚</span></div>
+          <div class="allin-badge available" id="allin0">オールイン あり</div>
         </div>
         <div class="vsbox">
-          <div class="round" id="roundLabel">ROUND 1</div>
+          <div class="round" id="roundLabel">ROUND 1 / 10</div>
           <div class="vs">VS</div>
           <div class="pool" id="poolLabel">プール 0枚</div>
         </div>
         <div class="pcard p2" id="pcard1">
           <div class="pname"><span class="dot"></span><span id="pname1">プレイヤー2</span></div>
           <div class="chips"><span class="coin">C</span><span id="chips1">100</span><span class="unit"> 枚</span></div>
+          <div class="allin-badge available" id="allin1">オールイン あり</div>
         </div>
       </section>
 
@@ -330,14 +346,15 @@
           <details>
             <summary>ルール</summary>
             <ul>
-              <li>2人ともチップ100枚からスタート。相手のチップを全部奪ったら勝ち！</li>
+              <li>2人ともチップ100枚からスタート。タイトル画面でラウンド数（5／10／20）を選べるよ。最終ラウンドが終わった時点でチップが多い人の勝ち（同数なら引き分け）。途中で相手のチップを全部奪ったら、その時点で勝ち！</li>
               <li>2人対戦では1つの画面を渡し合って遊ぶよ。自分の番に、手（グー・チョキ・パー）と賭け金（1〜10枚）を相手に見えないように選んでね。2人とも選び終わったらReady画面で止まるから、2人で画面を見てから開始ボタンを押してね。</li>
-              <li>勝負の賭け金は、2人の賭け金のうち<b>大きい方</b>になる。10枚かけると相手も10枚勝負に引きずり込める！</li>
-              <li>勝敗が決まったら倍率ルーレット：×1が70%、×2が20%、×5が7%、×10が3%。賭け金×倍率のチップが負けた人から勝った人へ動くよ。プールがあるときは、プール分も上乗せで総取り！</li>
-              <li>あいこのときは、その勝負の賭け金（大きい方）がプールに貯まるよ。あいこが続くほどプールが増えて、次に勝った人がプールも全部総取り！</li>
+              <li>勝負の金額は、<b>2人がそれぞれ出した賭け金を合わせた枚数</b>になるよ。大きく賭けるほど、勝ったときの取り分も負けたときの支払いも大きくなる！</li>
+              <li>1人1回だけ、持っているチップ全部を賭ける<b>オールイン</b>を選べるよ。あいこになっても使ったことになるから、使うタイミングが大事！</li>
+              <li>勝敗が決まったら倍率ルーレット：×1が70%、×2が20%、×5が7%、×10が3%。合わせた賭け金×倍率のチップが負けた人から勝った人へ動くよ。プールがあるときは、プール分も上乗せで総取り！</li>
+              <li>あいこのときは、2人の賭け金を合わせた枚数がプールに貯まるよ。あいこが続くほどプールが増えて、次に勝った人がプールも全部総取り！最終ラウンドであいこになったら、決着がつくまで続くよ。</li>
               <li>動くチップは、負けた人の残りチップが上限。全チップ勝負になることもあるよ。</li>
-              <li>COM対戦では1人でCOMと勝負できるよ。COMの手はランダムで、あなたの選んだ手は見ていないよ。「つよい」COMは、あなたの過去の手のクセを少し読んで、勝負どころでは大きく賭けてくる！</li>
-              <li>オンライン対戦では、片方が部屋を作って6文字の部屋コードを相手に伝えてね。相手がコードを入れて入室すると、別の端末同士で対戦できるよ。手と賭け金は、先にハッシュだけを送り合ってから明かすので、後から変えることはできないよ。接続の仲介にはPeerJSの公開サーバーを使うため、回線によってはつながらないことがあるよ。</li>
+              <li>COM対戦では1人でCOMと勝負できるよ。COMの手はランダムで、あなたの選んだ手は見ていないよ。「つよい」COMは、あなたの過去の手のクセを少し読んで、勝負どころでは大きく賭けてくる！COMもオールインを1回だけ使ってくることがあるよ。</li>
+              <li>オンライン対戦では、片方が部屋を作って6文字の部屋コードを相手に伝えてね。相手がコードを入れて入室すると、別の端末同士で対戦できるよ。ラウンド数は部屋を作った人の設定になるよ。手と賭け金は、先にハッシュだけを送り合ってから明かすので、後から変えることはできないよ。接続の仲介にはPeerJSの公開サーバーを使うため、回線によってはつながらないことがあるよ。</li>
             </ul>
           </details>
           <div class="controls">
@@ -362,9 +379,10 @@
         var SPEED = reduced ? 0.25 : 1;
 
         var players, round, firstPlayer, turnPos, choices, lastBet, pool = 0, soundOn = true, busy = false, timers = [];
+        var maxRounds = 10, allInUsed = [false, false];
         var mode = "2p", comLevel = "normal", handHistory = [];
         var COM_LEVELS = { weak: "よわい", normal: "ふつう", strong: "つよい" };
-        var ONLINE_PROTOCOL = 1;
+        var ONLINE_PROTOCOL = 2;
         var PEER_ID_PREFIX = "janken-chip-battle-v1-";
         var onlineName = "あなた";
         var peerJsPromise = null;
@@ -436,7 +454,12 @@
             document.getElementById("pname" + i).textContent = displayName(i);
             document.getElementById("chips" + i).textContent = players[i].chips;
           }
-          document.getElementById("roundLabel").textContent = "ROUND " + round;
+          for (var k = 0; k < 2; k++) {
+            var badge = document.getElementById("allin" + k);
+            badge.textContent = allInUsed[k] ? "オールイン 使用済み" : "オールイン あり";
+            badge.className = "allin-badge " + (allInUsed[k] ? "used" : "available");
+          }
+          document.getElementById("roundLabel").textContent = "ROUND " + round + " / " + maxRounds;
           renderPool();
           var lead = players[0].chips === players[1].chips ? -1 : (players[0].chips > players[1].chips ? 0 : 1);
           for (var j = 0; j < 2; j++) {
@@ -498,6 +521,7 @@
           if (mode === "online") names = [onlineName, "相手"];
           players = [{ name: names[0], chips: START_CHIPS }, { name: names[1], chips: START_CHIPS }];
           round = 1; firstPlayer = 0; choices = [null, null]; lastBet = [5, 5]; pool = 0; handHistory = [];
+          allInUsed = [false, false];
           document.getElementById("history").innerHTML = '<li class="empty">まだ勝負は始まってないよ</li>';
           renderScoreboard();
           showStart();
@@ -530,14 +554,20 @@
           stage.innerHTML =
             '<div>' +
               '<h1>じゃんけん<br>チップバトル</h1>' +
-              '<p class="lead">チップ<b>100枚</b>ずつ持って、じゃんけん勝負！<br>勝った人が、負けた人からチップを奪うよ。</p>' +
+              '<p class="lead">チップ<b>100枚</b>ずつ持って、じゃんけん勝負！<br>決めたラウンド数で、チップを多く集めた人の勝ちだよ。</p>' +
               '<div class="mode-row" role="group" aria-label="対戦モード">' +
                 '<button type="button" class="mode-btn' + (mode === "2p" ? " selected" : "") + '" id="mode2p" aria-pressed="' + (mode === "2p") + '">2人対戦<span class="sub">1つの画面を渡し合う</span></button>' +
                 '<button type="button" class="mode-btn' + (isCom ? " selected" : "") + '" id="modeCom" aria-pressed="' + isCom + '">COM対戦<span class="sub">1人でCOMと勝負</span></button>' +
                 '<button type="button" class="mode-btn' + (isOnline ? " selected" : "") + '" id="modeOnline" aria-pressed="' + isOnline + '">オンライン対戦<span class="sub">別の端末と対戦</span></button>' +
               '</div>' +
               '<div class="name-row">' + nameArea + '</div>' +
-              '<div class="rule-chips"><span>賭け金 1〜10枚</span><span>大きい方で勝負</span><span>倍率 ×1 / ×2 / ×5 / ×10</span><span>あいこはプール総取り！</span></div>' +
+              '<div class="round-select"><div class="round-label">ラウンド数' + (isOnline ? '（部屋を作る人の設定になるよ）' : '') + '</div>' +
+                '<div class="round-row" role="group" aria-label="ラウンド数">' +
+                  [5, 10, 20].map(function (n) {
+                    return '<button type="button" class="level-btn round-btn' + (maxRounds === n ? " selected" : "") + '" data-rounds="' + n + '" aria-pressed="' + (maxRounds === n) + '">' + n + 'ラウンド</button>';
+                  }).join("") +
+                '</div></div>' +
+              '<div class="rule-chips"><span>賭け金 1〜10枚</span><span>合わせた枚数で勝負</span><span>オールイン 1回だけ</span><span>倍率 ×1 / ×2 / ×5 / ×10</span><span>あいこはプール総取り！</span></div>' +
               actionArea +
               '<p class="lead" style="margin-top:18px;font-size:.92rem">' +
                 (isCom
@@ -591,6 +621,16 @@
               sClick(); renderScoreboard();
             });
           });
+          stage.querySelectorAll(".round-btn").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              maxRounds = parseInt(btn.getAttribute("data-rounds"), 10);
+              stage.querySelectorAll(".round-btn").forEach(function (x) {
+                x.classList.toggle("selected", x === btn);
+                x.setAttribute("aria-pressed", x === btn ? "true" : "false");
+              });
+              sClick(); renderScoreboard();
+            });
+          });
           var startBtn = document.getElementById("startBtn");
           if (startBtn) startBtn.addEventListener("click", function () {
             var n0 = document.getElementById("name0").value.trim();
@@ -601,6 +641,7 @@
               players[1].name = n1 || "プレイヤー2";
             }
             handHistory = [];
+            allInUsed = [false, false];
             renderScoreboard(); sConfirm();
             startRound();
           });
@@ -655,6 +696,15 @@
             HANDS.forEach(function (h) { if (h.beats === most) hand = h.id; });
           }
           var my = players[1].chips, opp = players[0].chips, bet;
+          // COM also gets one all-in. Decided only from chips/pool/round,
+          // never from the player's current hand or bet.
+          if (!allInUsed[1]) {
+            var useAllIn = false;
+            if (comLevel === "weak") useAllIn = round === maxRounds && my < opp && Math.random() < 0.25;
+            else if (comLevel === "normal") useAllIn = (round === maxRounds && my < opp && Math.random() < 0.6) || (pool >= 25 && Math.random() < 0.4);
+            else useAllIn = (round === maxRounds && my <= opp) || pool >= 20 || (my <= 25 && opp >= 60 && Math.random() < 0.5);
+            if (useAllIn) return { hand: hand, bet: my, allIn: true };
+          }
           if (comLevel === "weak") {
             bet = rnd(1, 4);
             if (pool >= 15 && Math.random() < 0.5) bet = rnd(5, 7);
@@ -672,7 +722,8 @@
             else bet = rnd(5, 9);
             if (pool > 0 && pool < 15) bet = Math.min(MAX_BET, bet + 2);
           }
-          return { hand: hand, bet: bet };
+          bet = Math.max(1, Math.min(bet, MAX_BET, my));
+          return { hand: hand, bet: bet, allIn: false };
         }
 
         function showPass(idx) {
@@ -691,9 +742,10 @@
 
         function showChoice(idx) {
           var p = players[idx];
-          var selHand = null, selBet = lastBet[idx];
+          var maxNormalBet = Math.min(MAX_BET, p.chips);
+          var selHand = null, selBet = Math.min(lastBet[idx], maxNormalBet), selAllIn = false;
           var betBtns = "";
-          for (var b = 1; b <= MAX_BET; b++) {
+          for (var b = 1; b <= maxNormalBet; b++) {
             var tier = b <= 3 ? "t1" : b <= 6 ? "t2" : b <= 9 ? "t3" : "t4";
             betBtns += '<button type="button" class="bet-chip ' + tier + (b === selBet ? " selected" : "") +
               '" data-bet="' + b + '" aria-label="賭け金' + b + '枚">' + b + '</button>';
@@ -709,17 +761,24 @@
               (mode === "online" ? '<p class="online-status" id="onlineChoiceStatus" role="status">' + esc(onlineOpponentChoiceText()) + '</p>' : '') +
               '<p class="choice-label">① どの手を出す？</p>' +
               '<div class="hands" id="hands">' + handBtns + '</div>' +
-              '<p class="choice-label">② 何枚かける？<span class="sub">' + (mode === "com" ? "COMの賭け金と比べて、大きい方で勝負になるよ" : mode === "online" ? "相手の賭け金と比べて、大きい方で勝負になるよ" : "2人のうち大きい方の賭け金で勝負になるよ") + '</span></p>' +
+              '<p class="choice-label">② 何枚かける？<span class="sub">2人が出した賭け金を合わせた枚数で勝負になるよ</span></p>' +
               '<div class="bet-grid picked" id="betGrid">' + betBtns + '</div>' +
+              '<div style="margin:4px 0 2px"><button type="button" class="allin-btn" id="allInBtn"' + (allInUsed[idx] ? ' disabled' : '') + '>' +
+                (allInUsed[idx] ? 'オールイン 使用済み（1回だけ）' : 'オールイン！ 全' + p.chips + '枚かける（1回だけ）') +
+              '</button></div>' +
               '<p class="bet-note" id="betNote"></p>' +
               '<button type="button" class="big-btn" id="confirmBtn" disabled>手を選んでね</button>' +
             '</div>';
 
           var note = document.getElementById("betNote");
           var confirmBtn = document.getElementById("confirmBtn");
+          var allInBtn = document.getElementById("allInBtn");
           function refreshNote() {
-            note.innerHTML = selBet + '枚かけると、倍率しだいで最大 <b>' + (selBet * 10) + '枚</b>' +
-              (pool > 0 ? '＋プール<b>' + pool + '枚</b>' : '') + ' 動くかも！';
+            note.innerHTML = (selAllIn
+              ? '全<b>' + p.chips + '枚</b>のオールイン！あいこでも使用済みになるよ。'
+              : selBet + '枚かけるよ。') +
+              '<br>勝負は2人の賭け金を合わせた枚数×倍率' +
+              (pool > 0 ? '＋プール<b>' + pool + '枚</b>' : '') + ' が動くよ！';
           }
           refreshNote();
 
@@ -734,20 +793,28 @@
           });
           stage.querySelectorAll(".bet-chip").forEach(function (btn) {
             btn.addEventListener("click", function () {
-              selBet = parseInt(btn.getAttribute("data-bet"), 10); sClick();
+              selBet = parseInt(btn.getAttribute("data-bet"), 10); selAllIn = false; sClick();
               stage.querySelectorAll(".bet-chip").forEach(function (x) { x.classList.toggle("selected", x === btn); });
+              allInBtn.classList.remove("selected");
               refreshNote();
             });
           });
+          allInBtn.addEventListener("click", function () {
+            if (allInUsed[idx]) return;
+            selAllIn = true; selBet = p.chips; sClick();
+            stage.querySelectorAll(".bet-chip").forEach(function (x) { x.classList.remove("selected"); });
+            allInBtn.classList.add("selected");
+            refreshNote();
+          });
           confirmBtn.addEventListener("click", function () {
             if (!selHand || busy) return;
-            lastBet[idx] = selBet;
+            if (!selAllIn) lastBet[idx] = selBet;
             sConfirm();
             if (mode === "online") {
               busy = true;
               confirmBtn.disabled = true;
               confirmBtn.textContent = "送信中…";
-              submitOnlineChoice(selHand, selBet).then(function () {
+              submitOnlineChoice(selHand, selBet, selAllIn).then(function () {
                 busy = false;
               }).catch(function () {
                 busy = false;
@@ -760,9 +827,11 @@
               });
               return;
             }
-            choices[idx] = { hand: selHand, bet: selBet };
+            choices[idx] = { hand: selHand, bet: selBet, allIn: selAllIn };
+            if (selAllIn) allInUsed[idx] = true;
             if (mode === "com") {
               choices[1] = comChoice();
+              if (choices[1].allIn) allInUsed[1] = true;
               handHistory.push(selHand);
               showReady();
             }
@@ -843,20 +912,21 @@
         function judge() {
           var h0 = handById(choices[0].hand), h1 = handById(choices[1].hand);
           var result = document.getElementById("resultLine");
-          var stake = Math.max(choices[0].bet, choices[1].bet);
+          var stake = choices[0].bet + choices[1].bet;
           for (var i = 0; i < 2; i++) {
-            var isStake = choices[i].bet === stake;
             document.getElementById("dbet" + i).innerHTML =
-              "賭け金 " + choices[i].bet + "枚" + (isStake ? ' <span class="stake-tag">← 勝負はこれ！</span>' : "");
+              "賭け金 " + choices[i].bet + "枚" + (choices[i].allIn ? ' <span class="stake-tag">オールイン！</span>' : "");
           }
+          renderScoreboard();
           if (h0.id === h1.id) {
             pool += stake;
             renderPool();
             document.getElementById("callText").textContent = "あいこ！";
-            result.innerHTML = "賭け金 <b>" + stake + "枚</b> がプールされたよ！<br>" +
-              "プール合計 <b class=\"gold\">" + pool + "枚</b> ― 次に勝った人が総取り！";
+            result.innerHTML = "2人の賭け金 合計 <b>" + stake + "枚</b> がプールされたよ！<br>" +
+              "プール合計 <b class=\"gold\">" + pool + "枚</b> ― 次に勝った人が総取り！" +
+              (round >= maxRounds ? "<br>最終ラウンドなので、決着がつくまで続くよ。" : "");
             sDraw();
-            addHistory("<span>R" + round + " " + h0.emoji + " vs " + h1.emoji + " あいこ（賭け" + stake + "）</span><span class=\"move\">プール" + pool + "枚</span>");
+            addHistory("<span>R" + round + " " + h0.emoji + " vs " + h1.emoji + " あいこ（賭け" + choices[0].bet + "+" + choices[1].bet + "）</span><span class=\"move\">プール" + pool + "枚</span>");
             if (mode === "online") showNextOnline("もう一回勝負！", "retry");
             else showNext("もう一回勝負！", function () { startRound(); });
             return;
@@ -866,7 +936,7 @@
           document.getElementById("duelist" + winner).classList.add("winner");
           document.getElementById("duelist" + loser).classList.add("loser");
           document.getElementById("callText").textContent = players[winner].name + " の勝ち！";
-          result.innerHTML = "勝負の賭け金は <b>" + stake + "枚</b>" +
+          result.innerHTML = "勝負の賭け金は合計 <b>" + stake + "枚</b>（" + choices[0].bet + "＋" + choices[1].bet + "）" +
             (pool > 0 ? "＋プール <b>" + pool + "枚</b>総取り" : "") + "。倍率ルーレット、回るよ…";
           later(function () { roulette(winner, loser, stake); }, 1000);
         }
@@ -911,7 +981,7 @@
           else result.innerHTML = "";
           result.innerHTML += esc(players[loser].name) + " から " + esc(players[winner].name) +
             " へ <b>" + move + "枚</b> 移動！" +
-            (pooled > 0 ? "（賭け金" + stake + "×" + mult + "＋プール" + pooled + "枚）" : "") +
+            "（賭け金合計" + stake + "×" + mult + (pooled > 0 ? "＋プール" + pooled + "枚" : "") + "）" +
             (capped ? "（全チップ！）" : "");
           sWin(mult >= 5);
 
@@ -926,11 +996,16 @@
           var h0 = handById(choices[0].hand), h1 = handById(choices[1].hand);
           addHistory(
             "<span>R" + round + " " + h0.emoji + " vs " + h1.emoji + " " + esc(players[winner].name) +
-            "の勝ち（賭け" + stake + "×" + mult + (pooled > 0 ? "＋プール" + pooled : "") + "）</span><span class=\"move\">" + move + "枚移動</span>"
+            "の勝ち（賭け" + choices[0].bet + "+" + choices[1].bet + "×" + mult + (pooled > 0 ? "＋プール" + pooled : "") + "）</span><span class=\"move\">" + move + "枚移動</span>"
           );
 
           later(function () {
-            if (players[loser].chips <= 0) showGameOver(winner);
+            if (players[loser].chips <= 0) showGameOver(winner, "bankrupt");
+            else if (round >= maxRounds) {
+              var champ = players[0].chips === players[1].chips ? null
+                : (players[0].chips > players[1].chips ? 0 : 1);
+              showGameOver(champ, "rounds");
+            }
             else if (mode === "online") showNextOnline("次のラウンドへ", "next");
             else showNext("次のラウンドへ", function () {
               round++; firstPlayer = 1 - firstPlayer;
@@ -946,16 +1021,23 @@
           document.getElementById("nextBtn").addEventListener("click", function () { sClick(); fn(); });
         }
 
-        function showGameOver(winner) {
+        function showGameOver(winner, reason) {
           busy = false;
           renderScoreboard();
-          confetti(120);
-          sWin(true);
+          if (winner !== null) { confetti(120); sWin(true); } else sDraw();
+          var title = winner === null ? '引き分け！'
+            : reason === "rounds" ? esc(players[winner].name) + ' の勝ち！'
+            : esc(players[winner].name) + ' の優勝！';
+          var lead = winner === null
+            ? maxRounds + 'ラウンド終了！チップは同数だよ。<br>'
+            : reason === "rounds"
+              ? maxRounds + 'ラウンド終了！チップが多い ' + esc(players[winner].name) + ' の勝ちだよ。<br>'
+              : 'チップ <b>' + players[winner].chips + '枚</b> を全部集めたよ。<br>';
           stage.innerHTML =
             '<div>' +
-              '<div class="trophy" aria-hidden="true">🏆</div>' +
-              '<h1>' + esc(players[winner].name) + ' の優勝！</h1>' +
-              '<p class="lead">チップ <b>' + players[winner].chips + '枚</b> を全部集めたよ。<br>' +
+              '<div class="trophy" aria-hidden="true">' + (winner === null ? '🤝' : '🏆') + '</div>' +
+              '<h1>' + title + '</h1>' +
+              '<p class="lead">' + lead +
                 esc(players[0].name) + ' ' + players[0].chips + '枚 ― ' + players[1].chips + '枚 ' + esc(players[1].name) +
                 '（' + round + 'ラウンド）</p>' +
               (mode === "online" ? '<p class="online-status" id="onlineNextStatus" role="status">' + esc(onlineNextText("rematch")) + '</p>' : '') +
@@ -1067,7 +1149,7 @@
         function commitmentFor(idx, choice, nonce) {
           return sha256Hex([
             "janken-chip-commit", ONLINE_PROTOCOL, net.matchId, net.attempt,
-            idx, choice.hand, choice.bet, nonce
+            idx, choice.hand, choice.bet, choice.allIn ? 1 : 0, nonce
           ].join("|"));
         }
         function sanitizeOnlineName(name, fallback) {
@@ -1075,13 +1157,18 @@
           return s || fallback;
         }
         function isValidOnlineChoice(choice) {
-          return !!choice && !!handById(choice.hand) &&
-            Number.isInteger(choice.bet) && choice.bet >= 1 && choice.bet <= MAX_BET;
+          if (!choice || !handById(choice.hand) || typeof choice.allIn !== "boolean") return false;
+          if (!Number.isInteger(choice.bet) || choice.bet < 1) return false;
+          var remoteChips = players[net.remoteIdx].chips;
+          if (choice.bet > remoteChips) return false;
+          if (choice.allIn) return choice.bet === remoteChips && !allInUsed[net.remoteIdx];
+          return choice.bet <= MAX_BET;
         }
         function onlineStateSnapshot() {
           return {
             chips: [players[0].chips, players[1].chips],
-            round: round, pool: pool, firstPlayer: firstPlayer
+            round: round, pool: pool, firstPlayer: firstPlayer,
+            maxRounds: maxRounds, allInUsed: [allInUsed[0], allInUsed[1]]
           };
         }
         function applyOnlineState(state) {
@@ -1092,11 +1179,16 @@
           if (!Number.isInteger(state.round) || state.round < 1 || state.round > 9999) return false;
           if (!Number.isInteger(state.pool) || state.pool < 0 || state.pool > 10000) return false;
           if (state.firstPlayer !== 0 && state.firstPlayer !== 1) return false;
+          if ([5, 10, 20].indexOf(state.maxRounds) < 0) return false;
+          if (!Array.isArray(state.allInUsed) || state.allInUsed.length !== 2 ||
+              typeof state.allInUsed[0] !== "boolean" || typeof state.allInUsed[1] !== "boolean") return false;
           players[0].chips = state.chips[0];
           players[1].chips = state.chips[1];
           round = state.round;
           pool = state.pool;
           firstPlayer = state.firstPlayer;
+          maxRounds = state.maxRounds;
+          allInUsed = [state.allInUsed[0], state.allInUsed[1]];
           return true;
         }
         function clearHistory() {
@@ -1127,6 +1219,7 @@
           round = 1;
           pool = 0;
           firstPlayer = 0;
+          allInUsed = [false, false];
           handHistory = [];
           clearHistory();
           resetOnlineAttempt();
@@ -1260,7 +1353,7 @@
           var session = beginOnlineSession("host", code);
           onlineName = name;
           players = [{ name: name, chips: START_CHIPS }, { name: "相手待ち", chips: START_CHIPS }];
-          round = 1; pool = 0; firstPlayer = 0;
+          round = 1; pool = 0; firstPlayer = 0; allInUsed = [false, false];
           renderScoreboard();
           showOnlineLobby("部屋を作ってるよ…");
           loadPeerJs().then(function (Peer) {
@@ -1318,7 +1411,7 @@
           var session = beginOnlineSession("guest", code);
           onlineName = name;
           players = [{ name: "相手待ち", chips: START_CHIPS }, { name: name, chips: START_CHIPS }];
-          round = 1; pool = 0; firstPlayer = 0;
+          round = 1; pool = 0; firstPlayer = 0; allInUsed = [false, false];
           renderScoreboard();
           showOnlineLobby("部屋につないでるよ…");
           loadPeerJs().then(function (Peer) {
@@ -1498,7 +1591,7 @@
               return;
             }
             if (net.remoteChoice) return;
-            var choice = { hand: msg.choice.hand, bet: msg.choice.bet };
+            var choice = { hand: msg.choice.hand, bet: msg.choice.bet, allIn: msg.choice.allIn };
             var nonce = msg.nonce;
             var matchId = net.matchId, attempt = net.attempt;
             commitmentFor(net.remoteIdx, choice, nonce).then(function (hash) {
@@ -1510,6 +1603,7 @@
               net.remoteChoice = choice;
               net.remoteNonce = nonce;
               choices[net.remoteIdx] = choice;
+              if (choice.allIn) allInUsed[net.remoteIdx] = true;
               updateOnlineStatusElements();
               maybeFinishOnlineChoice(session);
             }).catch(function () {
@@ -1556,9 +1650,9 @@
             startRound();
           }
         }
-        function submitOnlineChoice(hand, bet) {
+        function submitOnlineChoice(hand, bet, allIn) {
           var session = net.session, matchId = net.matchId, attempt = net.attempt;
-          net.localChoice = { hand: hand, bet: bet };
+          net.localChoice = { hand: hand, bet: bet, allIn: !!allIn };
           net.localNonce = randomHex(16);
           return commitmentFor(net.localIdx, net.localChoice, net.localNonce).then(function (hash) {
             if (!isCurrentOnlineSession(session) || net.matchId !== matchId || net.attempt !== attempt) {
@@ -1570,6 +1664,7 @@
               type: "commit", protocol: ONLINE_PROTOCOL,
               matchId: matchId, attempt: attempt, commit: hash
             })) throw new Error("online commit send failed");
+            if (net.localChoice.allIn) allInUsed[net.localIdx] = true;
             showOnlineWaitingChoice();
             maybeSendOnlineReveal();
           });
