@@ -148,6 +148,22 @@
       }
       .level-btn.selected { border-color: var(--gold); background: rgba(245,179,1,.22); box-shadow: 0 0 0 3px rgba(245,179,1,.35); }
 
+      .online-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 10px; }
+      .online-status { font-weight: 800; color: var(--felt-muted); margin: 8px auto 16px; min-height: 1.5em; line-height: 1.6; max-width: 34em; }
+      .online-status b { color: #fff; }
+      .room-code-input { text-transform: uppercase; letter-spacing: .16em; text-align: center; }
+      .code-display {
+        display: inline-block; font-size: clamp(2.1rem, 11vw, 3.5rem); font-weight: 800; letter-spacing: .18em;
+        background: rgba(0,0,0,.34); border: 3px solid rgba(255,255,255,.5); border-radius: 18px;
+        padding: 10px 20px 10px calc(20px + .18em); margin: 6px 0 16px; line-height: 1.25; user-select: all;
+      }
+      .lobby-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+      .waiting-mark {
+        display: inline-grid; place-items: center; width: 76px; height: 76px; border-radius: 50%;
+        background: rgba(255,255,255,.94); color: var(--felt-2); font-size: 2.2rem; font-weight: 800;
+        border: 5px solid var(--gold); margin-bottom: 14px;
+      }
+
       .rule-chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px; }
       .rule-chips span {
         background: rgba(0,0,0,.28); border: 1.5px solid rgba(255,255,255,.35);
@@ -321,6 +337,7 @@
               <li>あいこのときは、その勝負の賭け金（大きい方）がプールに貯まるよ。あいこが続くほどプールが増えて、次に勝った人がプールも全部総取り！</li>
               <li>動くチップは、負けた人の残りチップが上限。全チップ勝負になることもあるよ。</li>
               <li>COM対戦では1人でCOMと勝負できるよ。COMの手はランダムで、あなたの選んだ手は見ていないよ。「つよい」COMは、あなたの過去の手のクセを少し読んで、勝負どころでは大きく賭けてくる！</li>
+              <li>オンライン対戦では、片方が部屋を作って6文字の部屋コードを相手に伝えてね。相手がコードを入れて入室すると、別の端末同士で対戦できるよ。手と賭け金は、先にハッシュだけを送り合ってから明かすので、後から変えることはできないよ。接続の仲介にはPeerJSの公開サーバーを使うため、回線によってはつながらないことがあるよ。</li>
             </ul>
           </details>
           <div class="controls">
@@ -347,6 +364,28 @@
         var players, round, firstPlayer, turnPos, choices, lastBet, pool = 0, soundOn = true, busy = false, timers = [];
         var mode = "2p", comLevel = "normal", handHistory = [];
         var COM_LEVELS = { weak: "よわい", normal: "ふつう", strong: "つよい" };
+        var ONLINE_PROTOCOL = 1;
+        var PEER_ID_PREFIX = "janken-chip-battle-v1-";
+        var onlineName = "あなた";
+        var peerJsPromise = null;
+        var netSessionCounter = 0;
+        var net = freshNet();
+
+        function freshNet() {
+          return {
+            role: null, peer: null, conn: null, code: "", localIdx: 0, remoteIdx: 1,
+            connected: false, inMatch: false, closing: false, session: 0, phase: "idle",
+            matchId: "", attempt: 0, helloReceived: false, timeout: null,
+            localChoice: null, localNonce: "", localCommit: "",
+            remoteChoice: null, remoteNonce: "", remoteCommit: "", revealSent: false,
+            localReady: false, remoteReady: false,
+            localNextReady: false, remoteNextReady: null, pendingNextAction: "",
+            mult: null, multComputing: false
+          };
+        }
+        function displayName(idx) {
+          return players[idx].name + (mode === "online" && net.inMatch && idx === net.localIdx ? "（あなた）" : "");
+        }
 
         function esc(s) {
           return String(s).replace(/[&<>"']/g, function (c) {
@@ -394,7 +433,7 @@
         }
         function renderScoreboard() {
           for (var i = 0; i < 2; i++) {
-            document.getElementById("pname" + i).textContent = players[i].name;
+            document.getElementById("pname" + i).textContent = displayName(i);
             document.getElementById("chips" + i).textContent = players[i].chips;
           }
           document.getElementById("roundLabel").textContent = "ROUND " + round;
@@ -453,8 +492,10 @@
         /* ---------- phases ---------- */
         function newGame(keepNames) {
           clearTimers(); busy = false;
+          if (mode === "online") cleanupOnline();
           var names = keepNames && players ? [players[0].name, players[1].name] : ["プレイヤー1", "プレイヤー2"];
           if (mode === "com") names[1] = comName();
+          if (mode === "online") names = [onlineName, "相手"];
           players = [{ name: names[0], chips: START_CHIPS }, { name: names[1], chips: START_CHIPS }];
           round = 1; firstPlayer = 0; choices = [null, null]; lastBet = [5, 5]; pool = 0; handHistory = [];
           document.getElementById("history").innerHTML = '<li class="empty">まだ勝負は始まってないよ</li>';
@@ -466,6 +507,7 @@
 
         function showStart() {
           var isCom = mode === "com";
+          var isOnline = mode === "online";
           var nameArea = isCom
             ? '<label class="name-field p1">あなたの名前<input id="name0" maxlength="8" value="' + esc(players[0].name) + '" autocomplete="off"></label>' +
               '<div class="name-field p2"><span>COMの強さ</span><div class="level-row">' +
@@ -473,27 +515,45 @@
                   return '<button type="button" class="level-btn' + (comLevel === lv ? " selected" : "") + '" data-level="' + lv + '" aria-pressed="' + (comLevel === lv) + '">' + COM_LEVELS[lv] + '</button>';
                 }).join("") +
               '</div></div>'
+            : isOnline
+            ? '<label class="name-field p1">あなたの名前<input id="name0" maxlength="8" value="' + esc(onlineName) + '" autocomplete="off" aria-label="あなたの名前"></label>' +
+              '<label class="name-field p2">部屋コード（入る人だけ）<input id="roomCodeInput" class="room-code-input" maxlength="6" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="部屋コード"></label>'
             : '<label class="name-field p1">プレイヤー1の名前<input id="name0" maxlength="8" value="' + esc(players[0].name) + '" autocomplete="off"></label>' +
               '<label class="name-field p2">プレイヤー2の名前<input id="name1" maxlength="8" value="' + esc(players[1].name) + '" autocomplete="off"></label>';
+          var actionArea = isOnline
+            ? '<div class="online-actions">' +
+                '<button type="button" class="big-btn" id="createRoomBtn">部屋を作る</button>' +
+                '<button type="button" class="ghost-btn" id="joinRoomBtn">コードで入る</button>' +
+              '</div>' +
+              '<p class="online-status" id="onlineStartStatus" role="status">部屋を作る人は、出てきたコードを相手に伝えてね。<br>入る人は、コードを入れて「コードで入る」を押してね。</p>'
+            : '<button type="button" class="big-btn" id="startBtn">ゲームスタート！</button>';
           stage.innerHTML =
             '<div>' +
               '<h1>じゃんけん<br>チップバトル</h1>' +
               '<p class="lead">チップ<b>100枚</b>ずつ持って、じゃんけん勝負！<br>勝った人が、負けた人からチップを奪うよ。</p>' +
               '<div class="mode-row" role="group" aria-label="対戦モード">' +
-                '<button type="button" class="mode-btn' + (!isCom ? " selected" : "") + '" id="mode2p" aria-pressed="' + (!isCom) + '">2人対戦<span class="sub">1つの画面を渡し合う</span></button>' +
+                '<button type="button" class="mode-btn' + (mode === "2p" ? " selected" : "") + '" id="mode2p" aria-pressed="' + (mode === "2p") + '">2人対戦<span class="sub">1つの画面を渡し合う</span></button>' +
                 '<button type="button" class="mode-btn' + (isCom ? " selected" : "") + '" id="modeCom" aria-pressed="' + isCom + '">COM対戦<span class="sub">1人でCOMと勝負</span></button>' +
+                '<button type="button" class="mode-btn' + (isOnline ? " selected" : "") + '" id="modeOnline" aria-pressed="' + isOnline + '">オンライン対戦<span class="sub">別の端末と対戦</span></button>' +
               '</div>' +
               '<div class="name-row">' + nameArea + '</div>' +
               '<div class="rule-chips"><span>賭け金 1〜10枚</span><span>大きい方で勝負</span><span>倍率 ×1 / ×2 / ×5 / ×10</span><span>あいこはプール総取り！</span></div>' +
-              '<button type="button" class="big-btn" id="startBtn">ゲームスタート！</button>' +
+              actionArea +
               '<p class="lead" style="margin-top:18px;font-size:.92rem">' +
                 (isCom
                   ? 'COMの手はランダムで、あなたの選んだ手は見ていないよ。<br>「つよい」COMは、あなたのクセを読むかも…！'
+                  : isOnline
+                  ? '別の端末同士で対戦できるよ。<br>選んだ手と賭け金は、2人とも選び終わるまで相手の画面に表示されないよ。'
                   : '1つの画面を渡し合って遊んでね。<br>選んだ手と賭け金は、相手には見えないよ。') +
               '</p>' +
             '</div>';
           function keepTypedNames() {
             var n0 = document.getElementById("name0");
+            if (mode === "online") {
+              if (n0 && n0.value.trim()) onlineName = n0.value.trim();
+              players[0].name = onlineName;
+              return;
+            }
             if (n0 && n0.value.trim()) players[0].name = n0.value.trim();
             var n1 = document.getElementById("name1");
             if (n1 && n1.value.trim()) players[1].name = n1.value.trim();
@@ -502,7 +562,7 @@
             if (mode === "2p") return;
             keepTypedNames(); mode = "2p";
             if (players[0].name === "あなた") players[0].name = "プレイヤー1";
-            if (/^COM/.test(players[1].name)) players[1].name = "プレイヤー2";
+            if (/^COM/.test(players[1].name) || players[1].name === "相手" || players[1].name === "相手待ち") players[1].name = "プレイヤー2";
             sClick(); renderScoreboard(); showStart();
           });
           document.getElementById("modeCom").addEventListener("click", function () {
@@ -510,6 +570,14 @@
             keepTypedNames(); mode = "com";
             if (players[0].name === "プレイヤー1") players[0].name = "あなた";
             players[1].name = comName();
+            sClick(); renderScoreboard(); showStart();
+          });
+          document.getElementById("modeOnline").addEventListener("click", function () {
+            if (mode === "online") return;
+            keepTypedNames(); mode = "online";
+            if (players[0].name !== "プレイヤー1") onlineName = players[0].name;
+            players[0].name = onlineName;
+            players[1].name = "相手";
             sClick(); renderScoreboard(); showStart();
           });
           stage.querySelectorAll(".level-btn").forEach(function (btn) {
@@ -523,7 +591,8 @@
               sClick(); renderScoreboard();
             });
           });
-          document.getElementById("startBtn").addEventListener("click", function () {
+          var startBtn = document.getElementById("startBtn");
+          if (startBtn) startBtn.addEventListener("click", function () {
             var n0 = document.getElementById("name0").value.trim();
             players[0].name = n0 || (mode === "com" ? "あなた" : "プレイヤー1");
             if (mode === "com") players[1].name = comName();
@@ -535,12 +604,40 @@
             renderScoreboard(); sConfirm();
             startRound();
           });
+          if (isOnline) {
+            var codeInput = document.getElementById("roomCodeInput");
+            var statusEl = document.getElementById("onlineStartStatus");
+            function readOnlineName() {
+              var v = document.getElementById("name0").value.trim();
+              onlineName = v || "あなた";
+              return onlineName;
+            }
+            codeInput.addEventListener("input", function () {
+              codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+            });
+            document.getElementById("createRoomBtn").addEventListener("click", function () {
+              sConfirm();
+              createOnlineRoom(readOnlineName(), 0);
+            });
+            document.getElementById("joinRoomBtn").addEventListener("click", function () {
+              var code = codeInput.value.trim().toUpperCase();
+              if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+                statusEl.textContent = "部屋コードは6文字だよ。相手から聞いたコードを入れてね。";
+                sClick();
+                codeInput.focus();
+                return;
+              }
+              sConfirm();
+              joinOnlineRoom(readOnlineName(), code);
+            });
+          }
         }
 
         function startRound() {
           choices = [null, null];
           turnPos = 0;
           if (mode === "com") showChoice(0);
+          else if (mode === "online") showChoice(net.localIdx);
           else showPass(currentPlayer());
         }
         function currentPlayer() { return turnPos === 0 ? firstPlayer : 1 - firstPlayer; }
@@ -607,11 +704,12 @@
           }).join("");
           stage.innerHTML =
             '<div>' +
-              '<div><span class="turn-banner p' + (idx + 1) + '">' + esc(p.name) + ' の番 ・ ' + (mode === "com" ? "手と賭け金を選んでね" : "ヒミツに選んでね") + '</span></div>' +
+              '<div><span class="turn-banner p' + (idx + 1) + '">' + esc(displayName(idx)) + ' の番 ・ ' + (mode === "com" ? "手と賭け金を選んでね" : "ヒミツに選んでね") + '</span></div>' +
               poolBannerHtml() +
+              (mode === "online" ? '<p class="online-status" id="onlineChoiceStatus" role="status">' + esc(onlineOpponentChoiceText()) + '</p>' : '') +
               '<p class="choice-label">① どの手を出す？</p>' +
               '<div class="hands" id="hands">' + handBtns + '</div>' +
-              '<p class="choice-label">② 何枚かける？<span class="sub">' + (mode === "com" ? "COMの賭け金と比べて、大きい方で勝負になるよ" : "2人のうち大きい方の賭け金で勝負になるよ") + '</span></p>' +
+              '<p class="choice-label">② 何枚かける？<span class="sub">' + (mode === "com" ? "COMの賭け金と比べて、大きい方で勝負になるよ" : mode === "online" ? "相手の賭け金と比べて、大きい方で勝負になるよ" : "2人のうち大きい方の賭け金で勝負になるよ") + '</span></p>' +
               '<div class="bet-grid picked" id="betGrid">' + betBtns + '</div>' +
               '<p class="bet-note" id="betNote"></p>' +
               '<button type="button" class="big-btn" id="confirmBtn" disabled>手を選んでね</button>' +
@@ -631,7 +729,7 @@
               stage.querySelectorAll(".hand-btn").forEach(function (x) { x.classList.toggle("selected", x === btn); });
               document.getElementById("hands").classList.add("picked");
               confirmBtn.disabled = false;
-              confirmBtn.textContent = mode === "com" ? "決定！ COMと勝負" : "決定！ 画面を隠す";
+              confirmBtn.textContent = mode === "com" ? "決定！ COMと勝負" : mode === "online" ? "決定！ 相手に送る" : "決定！ 画面を隠す";
             });
           });
           stage.querySelectorAll(".bet-chip").forEach(function (btn) {
@@ -643,9 +741,26 @@
           });
           confirmBtn.addEventListener("click", function () {
             if (!selHand || busy) return;
-            choices[idx] = { hand: selHand, bet: selBet };
             lastBet[idx] = selBet;
             sConfirm();
+            if (mode === "online") {
+              busy = true;
+              confirmBtn.disabled = true;
+              confirmBtn.textContent = "送信中…";
+              submitOnlineChoice(selHand, selBet).then(function () {
+                busy = false;
+              }).catch(function () {
+                busy = false;
+                if (document.getElementById("confirmBtn") === confirmBtn) {
+                  confirmBtn.disabled = false;
+                  confirmBtn.textContent = "決定！ 相手に送る";
+                  var st = document.getElementById("onlineChoiceStatus");
+                  if (st) st.textContent = "送信できなかったよ。接続を確認して、もう一度押してね。";
+                }
+              });
+              return;
+            }
+            choices[idx] = { hand: selHand, bet: selBet };
             if (mode === "com") {
               choices[1] = comChoice();
               handHistory.push(selHand);
@@ -666,15 +781,29 @@
                 duelistHtml(1, "？", "選択済み ✓") +
               '</div>' +
               poolBannerHtml() +
-              '<p class="lead">' + (mode === "com" ? "COMも選び終わったよ！<br>準備ができたら開始ボタンを押してね。" : "2人とも選び終わったよ！<br>画面を真ん中に置いて、2人で見てね。") + '</p>' +
+              '<p class="lead">' + (mode === "com" ? "COMも選び終わったよ！<br>準備ができたら開始ボタンを押してね。" : mode === "online" ? "2人とも選び終わったよ！<br>2人とも開始ボタンを押したら、じゃんけんぽんが始まるよ。" : "2人とも選び終わったよ！<br>画面を真ん中に置いて、2人で見てね。") + '</p>' +
+              (mode === "online" ? '<p class="online-status" id="onlineReadyStatus" role="status">' + esc(onlineReadyText()) + '</p>' : '') +
               '<button type="button" class="big-btn" id="battleStartBtn">勝負スタート！</button>' +
             '</div>';
-          document.getElementById("battleStartBtn").addEventListener("click", function () { sConfirm(); showReveal(); });
+          document.getElementById("battleStartBtn").addEventListener("click", function () {
+            sConfirm();
+            if (mode !== "online") { showReveal(); return; }
+            if (net.localReady) return;
+            net.localReady = true;
+            if (!sendOnline({ type: "ready", protocol: ONLINE_PROTOCOL, matchId: net.matchId, attempt: net.attempt })) {
+              onlineConnectionClosed(net.session);
+              return;
+            }
+            var btn = document.getElementById("battleStartBtn");
+            if (btn) { btn.disabled = true; btn.textContent = "相手を待ってるよ…"; }
+            updateOnlineStatusElements();
+            if (net.remoteReady) startOnlineReveal();
+          });
         }
 
         function duelistHtml(idx, handEmoji, betHtml) {
           return '<div class="duelist p' + (idx + 1) + '" id="duelist' + idx + '">' +
-            '<div class="dname">' + esc(players[idx].name) + '</div>' +
+            '<div class="dname">' + esc(displayName(idx)) + '</div>' +
             '<div class="dhand" id="dhand' + idx + '"><span aria-hidden="true">' + handEmoji + '</span></div>' +
             '<div class="dbet" id="dbet' + idx + '">' + betHtml + '</div></div>';
         }
@@ -683,7 +812,7 @@
           busy = true;
           stage.innerHTML =
             '<div>' +
-              '<p class="call-text" id="callText" role="status">' + (mode === "com" ? "COMと勝負！" : "2人とも画面を見てね") + '</p>' +
+              '<p class="call-text" id="callText" role="status">' + (mode === "com" ? "COMと勝負！" : mode === "online" ? "オンライン勝負！" : "2人とも画面を見てね") + '</p>' +
               '<div class="duel">' +
                 duelistHtml(0, "✊", "賭け金 ヒミツ") +
                 '<div class="vs" style="font-weight:800;font-style:italic;font-size:1.3rem">VS</div>' +
@@ -728,7 +857,8 @@
               "プール合計 <b class=\"gold\">" + pool + "枚</b> ― 次に勝った人が総取り！";
             sDraw();
             addHistory("<span>R" + round + " " + h0.emoji + " vs " + h1.emoji + " あいこ（賭け" + stake + "）</span><span class=\"move\">プール" + pool + "枚</span>");
-            showNext("もう一回勝負！", function () { startRound(); });
+            if (mode === "online") showNextOnline("もう一回勝負！", "retry");
+            else showNext("もう一回勝負！", function () { startRound(); });
             return;
           }
           var winner = h0.beats === h1.id ? 0 : 1;
@@ -744,7 +874,9 @@
         function roulette(winner, loser, stake) {
           var area = document.getElementById("multArea");
           var r = Math.random();
-          var mult = r < 0.01 ? 10 : r < 0.05 ? 5 : r < 0.25 ? 2 : 1;
+          // Online: the multiplier is derived from both players' committed nonces,
+          // so both screens agree and neither side can pick it after seeing the hands.
+          var mult = (mode === "online" && net.mult) ? net.mult : (r < 0.01 ? 10 : r < 0.05 ? 5 : r < 0.25 ? 2 : 1);
           area.innerHTML = '<div class="mult-badge" id="multBadge"><span><span class="mult-sub">倍率ルーレット</span><span id="multNum">×？</span></span></div>';
           var badge = document.getElementById("multBadge");
           var num = document.getElementById("multNum");
@@ -799,6 +931,7 @@
 
           later(function () {
             if (players[loser].chips <= 0) showGameOver(winner);
+            else if (mode === "online") showNextOnline("次のラウンドへ", "next");
             else showNext("次のラウンドへ", function () {
               round++; firstPlayer = 1 - firstPlayer;
               renderScoreboard(); startRound();
@@ -825,9 +958,722 @@
               '<p class="lead">チップ <b>' + players[winner].chips + '枚</b> を全部集めたよ。<br>' +
                 esc(players[0].name) + ' ' + players[0].chips + '枚 ― ' + players[1].chips + '枚 ' + esc(players[1].name) +
                 '（' + round + 'ラウンド）</p>' +
+              (mode === "online" ? '<p class="online-status" id="onlineNextStatus" role="status">' + esc(onlineNextText("rematch")) + '</p>' : '') +
               '<button type="button" class="big-btn" id="rematchBtn">もう一回遊ぶ</button>' +
             '</div>';
-          document.getElementById("rematchBtn").addEventListener("click", function () { sConfirm(); newGame(true); });
+          if (mode === "online") {
+            net.pendingNextAction = "rematch";
+            net.localNextReady = false;
+            bindOnlineNextButton(document.getElementById("rematchBtn"), "rematch");
+          } else {
+            document.getElementById("rematchBtn").addEventListener("click", function () { sConfirm(); newGame(true); });
+          }
+        }
+
+        /* ---------- online play (PeerJS) ---------- */
+        function cleanupOnline() {
+          if (net.timeout) clearTimeout(net.timeout);
+          var conn = net.conn, peer = net.peer;
+          net = freshNet();
+          net.session = ++netSessionCounter;
+          net.closing = true;
+          try { if (conn) conn.close(); } catch (e) { /* already closed */ }
+          try { if (peer) peer.destroy(); } catch (e) { /* already destroyed */ }
+        }
+        function beginOnlineSession(role, code) {
+          cleanupOnline();
+          net.role = role;
+          net.code = code;
+          net.localIdx = role === "host" ? 0 : 1;
+          net.remoteIdx = 1 - net.localIdx;
+          net.phase = "connecting";
+          net.closing = false;
+          return net.session;
+        }
+        function isCurrentOnlineSession(session) {
+          return net.session === session && !net.closing;
+        }
+        function loadPeerJs() {
+          if (window.Peer) return Promise.resolve(window.Peer);
+          if (peerJsPromise) return peerJsPromise;
+          var sources = [
+            "https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js",
+            "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
+          ];
+          peerJsPromise = new Promise(function (resolve, reject) {
+            var index = 0;
+            function tryNext() {
+              if (window.Peer) { resolve(window.Peer); return; }
+              if (index >= sources.length) {
+                peerJsPromise = null;
+                reject(new Error("PeerJS failed to load"));
+                return;
+              }
+              var script = document.createElement("script");
+              var done = false;
+              var timer = setTimeout(function () {
+                if (done) return;
+                done = true;
+                script.remove();
+                tryNext();
+              }, 8000);
+              script.src = sources[index++];
+              script.async = true;
+              script.onload = function () {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                if (window.Peer) resolve(window.Peer);
+                else tryNext();
+              };
+              script.onerror = function () {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                script.remove();
+                tryNext();
+              };
+              document.head.appendChild(script);
+            }
+            tryNext();
+          });
+          return peerJsPromise;
+        }
+        function randomHex(bytes) {
+          var arr = new Uint8Array(bytes);
+          window.crypto.getRandomValues(arr);
+          var out = "";
+          for (var i = 0; i < arr.length; i++) out += ("0" + arr[i].toString(16)).slice(-2);
+          return out;
+        }
+        function makeRoomCode() {
+          var chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+          var arr = new Uint32Array(6);
+          window.crypto.getRandomValues(arr);
+          var code = "";
+          for (var i = 0; i < arr.length; i++) code += chars[arr[i] % chars.length];
+          return code;
+        }
+        function sha256Hex(text) {
+          if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === "undefined") {
+            return Promise.reject(new Error("Web Crypto is unavailable"));
+          }
+          return window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(function (buffer) {
+            var arr = new Uint8Array(buffer), out = "";
+            for (var i = 0; i < arr.length; i++) out += ("0" + arr[i].toString(16)).slice(-2);
+            return out;
+          });
+        }
+        function commitmentFor(idx, choice, nonce) {
+          return sha256Hex([
+            "janken-chip-commit", ONLINE_PROTOCOL, net.matchId, net.attempt,
+            idx, choice.hand, choice.bet, nonce
+          ].join("|"));
+        }
+        function sanitizeOnlineName(name, fallback) {
+          var s = String(name == null ? "" : name).trim().slice(0, 8);
+          return s || fallback;
+        }
+        function isValidOnlineChoice(choice) {
+          return !!choice && !!handById(choice.hand) &&
+            Number.isInteger(choice.bet) && choice.bet >= 1 && choice.bet <= MAX_BET;
+        }
+        function onlineStateSnapshot() {
+          return {
+            chips: [players[0].chips, players[1].chips],
+            round: round, pool: pool, firstPlayer: firstPlayer
+          };
+        }
+        function applyOnlineState(state) {
+          if (!state || !Array.isArray(state.chips) || state.chips.length !== 2) return false;
+          for (var i = 0; i < 2; i++) {
+            if (!Number.isInteger(state.chips[i]) || state.chips[i] < 0 || state.chips[i] > START_CHIPS * 2) return false;
+          }
+          if (!Number.isInteger(state.round) || state.round < 1 || state.round > 9999) return false;
+          if (!Number.isInteger(state.pool) || state.pool < 0 || state.pool > 10000) return false;
+          if (state.firstPlayer !== 0 && state.firstPlayer !== 1) return false;
+          players[0].chips = state.chips[0];
+          players[1].chips = state.chips[1];
+          round = state.round;
+          pool = state.pool;
+          firstPlayer = state.firstPlayer;
+          return true;
+        }
+        function clearHistory() {
+          document.getElementById("history").innerHTML = '<li class="empty">まだ勝負は始まってないよ</li>';
+        }
+        function resetOnlineAttempt() {
+          choices = [null, null];
+          net.localChoice = null;
+          net.localNonce = "";
+          net.localCommit = "";
+          net.remoteChoice = null;
+          net.remoteNonce = "";
+          net.remoteCommit = "";
+          net.revealSent = false;
+          net.localReady = false;
+          net.remoteReady = false;
+          net.localNextReady = false;
+          net.remoteNextReady = null;
+          net.pendingNextAction = "";
+          net.mult = null;
+          net.multComputing = false;
+          net.phase = "choosing";
+          busy = false;
+        }
+        function resetOnlineMatch() {
+          players[0].chips = START_CHIPS;
+          players[1].chips = START_CHIPS;
+          round = 1;
+          pool = 0;
+          firstPlayer = 0;
+          handHistory = [];
+          clearHistory();
+          resetOnlineAttempt();
+        }
+        function startOnlineMatch() {
+          net.inMatch = true;
+          resetOnlineAttempt();
+          renderScoreboard();
+          startRound();
+        }
+        function sendOnline(msg) {
+          if (!net.conn || !net.connected) return false;
+          try {
+            net.conn.send(msg);
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+        function onlineOpponentChoiceText() {
+          return net.remoteCommit ? "相手は選択済み ✓。あなたも選んでね。" : "相手も選んでるよ。";
+        }
+        function onlineReadyText() {
+          if (net.localReady && net.remoteReady) return "2人とも準備OK！";
+          if (net.remoteReady) return "相手は準備OK！ 開始ボタンを押してね。";
+          if (net.localReady) return "相手の開始ボタンを待ってるよ。";
+          return "相手の準備を待ってるよ。";
+        }
+        function onlineNextText(action) {
+          var r = net.remoteNextReady;
+          var remoteReady = r && r.attempt === net.attempt && r.action === action;
+          if (net.localNextReady && remoteReady) return "2人とも準備OK！";
+          if (remoteReady) return "相手は準備OK！ ボタンを押してね。";
+          if (net.localNextReady) return "相手の準備を待ってるよ。";
+          return "2人ともボタンを押したら進むよ。";
+        }
+        function updateOnlineStatusElements() {
+          var el = document.getElementById("onlineChoiceStatus");
+          if (el) el.textContent = onlineOpponentChoiceText();
+          el = document.getElementById("onlineWaitingStatus");
+          if (el) {
+            el.textContent = net.remoteChoice
+              ? "2人とも選択済み。確認してるよ…"
+              : net.remoteCommit
+                ? "相手も選択済み ✓。手を開く準備をしてるよ…"
+                : "相手の選択を待ってるよ…";
+            var remoteBet = document.getElementById("dbet" + net.remoteIdx);
+            if (remoteBet) remoteBet.textContent = net.remoteCommit ? "選択済み ✓" : "選択中…";
+          }
+          el = document.getElementById("onlineReadyStatus");
+          if (el) el.textContent = onlineReadyText();
+          el = document.getElementById("onlineNextStatus");
+          if (el) el.textContent = onlineNextText(net.pendingNextAction);
+        }
+        function setOnlineLobbyStatus(text) {
+          var el = document.getElementById("onlineLobbyStatus");
+          if (el) el.textContent = text;
+        }
+        function showOnlineLobby(status) {
+          var isHost = net.role === "host";
+          stage.innerHTML =
+            '<div>' +
+              '<h2>' + (isHost ? "部屋を作ったよ" : "部屋に入ってるよ") + '</h2>' +
+              '<p class="lead">' + (isHost
+                ? "この部屋コードを相手に伝えてね。<br>相手が入室したら、自動で対戦が始まるよ。"
+                : "部屋コードを確認して、相手とつないでるよ。") + '</p>' +
+              '<div><span class="code-display">' + esc(net.code) + '</span></div>' +
+              '<p class="online-status" id="onlineLobbyStatus" role="status">' + esc(status) + '</p>' +
+              '<div class="lobby-actions">' +
+                (isHost ? '<button type="button" class="big-btn" id="copyCodeBtn">コードをコピー</button>' : '') +
+                '<button type="button" class="ghost-btn" id="cancelOnlineBtn">やめる</button>' +
+              '</div>' +
+            '</div>';
+          var copyBtn = document.getElementById("copyCodeBtn");
+          if (copyBtn) copyBtn.addEventListener("click", function () {
+            function copied() {
+              copyBtn.textContent = "コピーしたよ！";
+              setTimeout(function () { copyBtn.textContent = "コードをコピー"; }, 1800);
+            }
+            function fallback() {
+              setOnlineLobbyStatus("コードを長押し、または選択してコピーしてね。");
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(net.code).then(copied).catch(fallback);
+            } else fallback();
+            sClick();
+          });
+          document.getElementById("cancelOnlineBtn").addEventListener("click", function () {
+            sClick();
+            cleanupOnline();
+            newGame(true);
+          });
+        }
+        function showOnlineError(message) {
+          clearTimers();
+          busy = false;
+          stage.innerHTML =
+            '<div>' +
+              '<div class="waiting-mark" aria-hidden="true">!</div>' +
+              '<h2>接続できなかったよ</h2>' +
+              '<p class="lead">' + esc(message) + '</p>' +
+              '<button type="button" class="big-btn" id="onlineBackBtn">スタート画面へ</button>' +
+            '</div>';
+          document.getElementById("onlineBackBtn").addEventListener("click", function () {
+            sClick();
+            newGame(true);
+          });
+        }
+        function showOnlineWaitingChoice() {
+          net.phase = "waiting-choice";
+          var localBet = "選択済み ✓";
+          var remoteBet = net.remoteCommit ? "選択済み ✓" : "選択中…";
+          stage.innerHTML =
+            '<div>' +
+              '<div class="waiting-mark" aria-hidden="true">✓</div>' +
+              '<h2>選択を送ったよ</h2>' +
+              '<div class="duel">' +
+                duelistHtml(0, "？", net.localIdx === 0 ? localBet : remoteBet) +
+                '<div class="vs" style="font-weight:800;font-style:italic;font-size:1.3rem">VS</div>' +
+                duelistHtml(1, "？", net.localIdx === 1 ? localBet : remoteBet) +
+              '</div>' +
+              poolBannerHtml() +
+              '<p class="online-status" id="onlineWaitingStatus" role="status"></p>' +
+              '<p class="lead">手と賭け金は、2人とも選び終わるまで<br>相手の画面に表示されないよ。</p>' +
+            '</div>';
+          updateOnlineStatusElements();
+        }
+        function createOnlineRoom(name, attemptCount) {
+          attemptCount = attemptCount || 0;
+          var code = makeRoomCode();
+          var session = beginOnlineSession("host", code);
+          onlineName = name;
+          players = [{ name: name, chips: START_CHIPS }, { name: "相手待ち", chips: START_CHIPS }];
+          round = 1; pool = 0; firstPlayer = 0;
+          renderScoreboard();
+          showOnlineLobby("部屋を作ってるよ…");
+          loadPeerJs().then(function (Peer) {
+            if (!isCurrentOnlineSession(session)) return;
+            var peer;
+            try {
+              peer = new Peer(PEER_ID_PREFIX + code, { debug: 0 });
+            } catch (e) {
+              cleanupOnline();
+              showOnlineError("部屋を作れなかったよ。ブラウザを再読み込みして、もう一度試してね。");
+              return;
+            }
+            net.peer = peer;
+            net.timeout = setTimeout(function () {
+              if (isCurrentOnlineSession(session) && net.phase === "connecting") {
+                cleanupOnline();
+                showOnlineError("部屋を作れなかったよ。通信環境を確認して、もう一度試してね。");
+              }
+            }, 15000);
+            peer.on("open", function () {
+              if (!isCurrentOnlineSession(session)) return;
+              clearTimeout(net.timeout);
+              net.timeout = null;
+              if (net.phase === "connecting") {
+                net.phase = "waiting";
+                setOnlineLobbyStatus("相手が入るのを待ってるよ…");
+              }
+            });
+            peer.on("connection", function (conn) {
+              if (!isCurrentOnlineSession(session)) return;
+              if (net.conn) {
+                try { conn.close(); } catch (e) { /* ignore extra guests */ }
+                return;
+              }
+              attachOnlineConnection(conn, session);
+              setOnlineLobbyStatus("相手が接続したよ。対戦の準備をしてるよ…");
+            });
+            peer.on("disconnected", function () {
+              if (!isCurrentOnlineSession(session) || !net.peer) return;
+              try { net.peer.reconnect(); } catch (e) { /* connection error handler reports it */ }
+              if (!net.inMatch) setOnlineLobbyStatus("接続を直してるよ…");
+            });
+            peer.on("error", function (err) {
+              handleOnlinePeerError(err, session, function () {
+                createOnlineRoom(name, attemptCount + 1);
+              }, attemptCount);
+            });
+          }).catch(function () {
+            if (!isCurrentOnlineSession(session)) return;
+            cleanupOnline();
+            showOnlineError("オンライン対戦の読み込みに失敗したよ。通信環境を確認して、もう一度試してね。");
+          });
+        }
+        function joinOnlineRoom(name, code) {
+          var session = beginOnlineSession("guest", code);
+          onlineName = name;
+          players = [{ name: "相手待ち", chips: START_CHIPS }, { name: name, chips: START_CHIPS }];
+          round = 1; pool = 0; firstPlayer = 0;
+          renderScoreboard();
+          showOnlineLobby("部屋につないでるよ…");
+          loadPeerJs().then(function (Peer) {
+            if (!isCurrentOnlineSession(session)) return;
+            var peer;
+            try {
+              peer = new Peer({ debug: 0 });
+            } catch (e) {
+              cleanupOnline();
+              showOnlineError("部屋に入れなかったよ。ブラウザを再読み込みして、もう一度試してね。");
+              return;
+            }
+            net.peer = peer;
+            net.timeout = setTimeout(function () {
+              if (isCurrentOnlineSession(session) && !net.inMatch) {
+                cleanupOnline();
+                showOnlineError("部屋につながれなかったよ。コードと、相手が部屋で待っているか確認してね。");
+              }
+            }, 18000);
+            peer.on("open", function () {
+              if (!isCurrentOnlineSession(session)) return;
+              var conn = peer.connect(PEER_ID_PREFIX + code, {
+                reliable: true,
+                metadata: { protocol: ONLINE_PROTOCOL }
+              });
+              attachOnlineConnection(conn, session);
+            });
+            peer.on("connection", function (conn) {
+              try { conn.close(); } catch (e) { /* guests do not accept rooms */ }
+            });
+            peer.on("disconnected", function () {
+              if (!isCurrentOnlineSession(session) || !net.peer) return;
+              try { net.peer.reconnect(); } catch (e) { /* connection error handler reports it */ }
+              if (!net.inMatch) setOnlineLobbyStatus("接続を直してるよ…");
+            });
+            peer.on("error", function (err) {
+              handleOnlinePeerError(err, session, null, 0);
+            });
+          }).catch(function () {
+            if (!isCurrentOnlineSession(session)) return;
+            cleanupOnline();
+            showOnlineError("オンライン対戦の読み込みに失敗したよ。通信環境を確認して、もう一度試してね。");
+          });
+        }
+        function attachOnlineConnection(conn, session) {
+          net.conn = conn;
+          conn.on("open", function () {
+            if (!isCurrentOnlineSession(session)) return;
+            net.connected = true;
+            if (net.role === "guest") {
+              if (!sendOnline({ type: "hello", protocol: ONLINE_PROTOCOL, name: onlineName })) {
+                onlineConnectionClosed(session);
+                return;
+              }
+              setOnlineLobbyStatus("相手とつながったよ。対戦の準備をしてるよ…");
+            }
+          });
+          conn.on("data", function (data) {
+            if (isCurrentOnlineSession(session)) handleOnlineMessage(data, session);
+          });
+          conn.on("close", function () { onlineConnectionClosed(session); });
+          conn.on("error", function () { onlineConnectionClosed(session); });
+        }
+        function handleOnlinePeerError(err, session, retryUnavailable, attemptCount) {
+          if (!isCurrentOnlineSession(session)) return;
+          var type = err && err.type ? err.type : "";
+          if (type === "unavailable-id" && retryUnavailable && attemptCount < 4) {
+            retryUnavailable();
+            return;
+          }
+          if (net.inMatch && net.connected &&
+              (type === "network" || type === "server-error" || type === "disconnected")) return;
+          var message;
+          if (type === "peer-unavailable") {
+            message = "部屋が見つからなかったよ。コードと、相手が部屋で待っているか確認してね。";
+          } else if (type === "browser-incompatible") {
+            message = "このブラウザではオンライン対戦を使えないみたい。別のブラウザで開いてみてね。";
+          } else if (type === "network" || type === "server-error" || type === "disconnected") {
+            message = "接続サーバーにつながらなかったよ。通信環境を確認して、もう一度試してね。";
+          } else {
+            message = "オンライン接続でエラーが起きたよ。もう一度試してね。";
+          }
+          cleanupOnline();
+          showOnlineError(message);
+        }
+        function onlineConnectionClosed(session) {
+          if (!isCurrentOnlineSession(session)) return;
+          if (net.role === "host" && !net.inMatch) {
+            net.conn = null;
+            net.connected = false;
+            net.helloReceived = false;
+            net.phase = net.peer && net.peer.open ? "waiting" : "connecting";
+            players[1].name = "相手待ち";
+            renderScoreboard();
+            showOnlineLobby("相手との接続が切れたよ。別の相手が入るのを待ってるよ…");
+            return;
+          }
+          var wasInMatch = net.inMatch;
+          cleanupOnline();
+          showOnlineError(wasInMatch
+            ? "相手との接続が切れたため、対戦を終了したよ。"
+            : "相手とつながれなかったよ。部屋コードを確認して、もう一度試してね。");
+        }
+        function onlineProtocolError(message) {
+          cleanupOnline();
+          showOnlineError(message || "相手との通信内容を確認できなかったため、対戦を終了したよ。");
+        }
+        function isCurrentOnlineAttempt(msg) {
+          return msg.matchId === net.matchId && msg.attempt === net.attempt;
+        }
+        function handleOnlineMessage(msg, session) {
+          if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
+          if (msg.protocol !== ONLINE_PROTOCOL) {
+            onlineProtocolError("相手のページのバージョンが違うみたい。2人とも再読み込みして、もう一度試してね。");
+            return;
+          }
+          if (msg.type === "hello") {
+            if (net.role !== "host" || net.inMatch || net.helloReceived) return;
+            net.helloReceived = true;
+            players[1].name = sanitizeOnlineName(msg.name, "相手");
+            net.matchId = randomHex(8);
+            net.attempt = 1;
+            resetOnlineMatch();
+            var welcome = {
+              type: "welcome", protocol: ONLINE_PROTOCOL, name: players[0].name,
+              matchId: net.matchId, attempt: net.attempt, state: onlineStateSnapshot()
+            };
+            if (!sendOnline(welcome)) {
+              onlineConnectionClosed(session);
+              return;
+            }
+            if (net.timeout) clearTimeout(net.timeout);
+            net.timeout = null;
+            startOnlineMatch();
+            return;
+          }
+          if (msg.type === "welcome") {
+            if (net.role !== "guest" || net.inMatch) return;
+            if (typeof msg.matchId !== "string" || !/^[0-9a-f]{16}$/.test(msg.matchId) ||
+                !applyOnlineState(msg.state)) {
+              onlineProtocolError();
+              return;
+            }
+            players[0].name = sanitizeOnlineName(msg.name, "相手");
+            net.matchId = msg.matchId;
+            net.attempt = Number.isInteger(msg.attempt) && msg.attempt > 0 ? msg.attempt : 1;
+            clearHistory();
+            if (net.timeout) clearTimeout(net.timeout);
+            net.timeout = null;
+            startOnlineMatch();
+            return;
+          }
+          if (msg.type === "commit") {
+            if (!net.inMatch || !isCurrentOnlineAttempt(msg)) return;
+            if (typeof msg.commit !== "string" || !/^[0-9a-f]{64}$/.test(msg.commit)) {
+              onlineProtocolError();
+              return;
+            }
+            if (net.remoteCommit && net.remoteCommit !== msg.commit) {
+              onlineProtocolError();
+              return;
+            }
+            net.remoteCommit = msg.commit;
+            updateOnlineStatusElements();
+            maybeSendOnlineReveal();
+            return;
+          }
+          if (msg.type === "reveal") {
+            if (!net.inMatch || !isCurrentOnlineAttempt(msg)) return;
+            if (!net.localCommit || !net.remoteCommit) {
+              onlineProtocolError("選択の順番を確認できなかったため、対戦を終了したよ。");
+              return;
+            }
+            if (!isValidOnlineChoice(msg.choice) ||
+                typeof msg.nonce !== "string" || !/^[0-9a-f]{32}$/.test(msg.nonce)) {
+              onlineProtocolError();
+              return;
+            }
+            if (net.remoteChoice) return;
+            var choice = { hand: msg.choice.hand, bet: msg.choice.bet };
+            var nonce = msg.nonce;
+            var matchId = net.matchId, attempt = net.attempt;
+            commitmentFor(net.remoteIdx, choice, nonce).then(function (hash) {
+              if (!isCurrentOnlineSession(session) || net.matchId !== matchId || net.attempt !== attempt) return;
+              if (hash !== net.remoteCommit) {
+                onlineProtocolError("相手の選択を確認できなかったため、対戦を終了したよ。");
+                return;
+              }
+              net.remoteChoice = choice;
+              net.remoteNonce = nonce;
+              choices[net.remoteIdx] = choice;
+              updateOnlineStatusElements();
+              maybeFinishOnlineChoice(session);
+            }).catch(function () {
+              if (isCurrentOnlineSession(session)) {
+                onlineProtocolError("選択の確認に失敗したため、対戦を終了したよ。");
+              }
+            });
+            return;
+          }
+          if (msg.type === "ready") {
+            if (!net.inMatch || !isCurrentOnlineAttempt(msg)) return;
+            net.remoteReady = true;
+            updateOnlineStatusElements();
+            if (net.localReady) startOnlineReveal();
+            return;
+          }
+          if (msg.type === "next-ready") {
+            if (!net.inMatch || !isCurrentOnlineAttempt(msg)) return;
+            if (["retry", "next", "rematch"].indexOf(msg.action) < 0) return;
+            net.remoteNextReady = { attempt: msg.attempt, action: msg.action };
+            updateOnlineStatusElements();
+            maybeAdvanceOnlineNext();
+            return;
+          }
+          if (msg.type === "start-attempt") {
+            if (net.role !== "guest" || !net.inMatch) return;
+            if (["retry", "next", "rematch"].indexOf(msg.action) < 0 ||
+                typeof msg.matchId !== "string" || !/^[0-9a-f]{16}$/.test(msg.matchId) ||
+                !Number.isInteger(msg.attempt) || msg.attempt < 1) {
+              onlineProtocolError();
+              return;
+            }
+            if (msg.matchId === net.matchId && msg.attempt <= net.attempt) return;
+            if (msg.matchId !== net.matchId && msg.action !== "rematch") return;
+            if (!applyOnlineState(msg.state)) {
+              onlineProtocolError();
+              return;
+            }
+            net.matchId = msg.matchId;
+            net.attempt = msg.attempt;
+            if (msg.action === "rematch") clearHistory();
+            resetOnlineAttempt();
+            renderScoreboard();
+            startRound();
+          }
+        }
+        function submitOnlineChoice(hand, bet) {
+          var session = net.session, matchId = net.matchId, attempt = net.attempt;
+          net.localChoice = { hand: hand, bet: bet };
+          net.localNonce = randomHex(16);
+          return commitmentFor(net.localIdx, net.localChoice, net.localNonce).then(function (hash) {
+            if (!isCurrentOnlineSession(session) || net.matchId !== matchId || net.attempt !== attempt) {
+              throw new Error("stale online choice");
+            }
+            net.localCommit = hash;
+            choices[net.localIdx] = net.localChoice;
+            if (!sendOnline({
+              type: "commit", protocol: ONLINE_PROTOCOL,
+              matchId: matchId, attempt: attempt, commit: hash
+            })) throw new Error("online commit send failed");
+            showOnlineWaitingChoice();
+            maybeSendOnlineReveal();
+          });
+        }
+        function maybeSendOnlineReveal() {
+          if (!net.localCommit || !net.remoteCommit || net.revealSent || !net.localChoice) return;
+          net.revealSent = true;
+          if (!sendOnline({
+            type: "reveal", protocol: ONLINE_PROTOCOL,
+            matchId: net.matchId, attempt: net.attempt,
+            choice: net.localChoice, nonce: net.localNonce
+          })) {
+            onlineConnectionClosed(net.session);
+            return;
+          }
+          updateOnlineStatusElements();
+        }
+        function maybeFinishOnlineChoice(session) {
+          if (!net.localChoice || !net.remoteChoice || net.mult || net.multComputing) return;
+          net.multComputing = true;
+          var nonce0 = net.localIdx === 0 ? net.localNonce : net.remoteNonce;
+          var nonce1 = net.localIdx === 1 ? net.localNonce : net.remoteNonce;
+          var matchId = net.matchId, attempt = net.attempt;
+          sha256Hex([
+            "janken-chip-mult", ONLINE_PROTOCOL, matchId, attempt, nonce0, nonce1
+          ].join("|")).then(function (hash) {
+            if (!isCurrentOnlineSession(session) || net.matchId !== matchId || net.attempt !== attempt) return;
+            var value = parseInt(hash.slice(0, 8), 16) / 4294967296;
+            net.mult = value < 0.01 ? 10 : value < 0.05 ? 5 : value < 0.25 ? 2 : 1;
+            net.multComputing = false;
+            net.phase = "ready";
+            showReady();
+          }).catch(function () {
+            if (isCurrentOnlineSession(session)) {
+              onlineProtocolError("倍率を決められなかったため、対戦を終了したよ。");
+            }
+          });
+        }
+        function startOnlineReveal() {
+          if (net.phase === "revealing") return;
+          net.phase = "revealing";
+          showReveal();
+        }
+        function showNextOnline(label, action) {
+          busy = false;
+          net.pendingNextAction = action;
+          net.localNextReady = false;
+          var area = document.getElementById("nextArea");
+          if (!area) return;
+          area.innerHTML =
+            '<p class="online-status" id="onlineNextStatus" role="status">' + esc(onlineNextText(action)) + '</p>' +
+            '<button type="button" class="big-btn" id="nextBtn">' + label + '</button>';
+          bindOnlineNextButton(document.getElementById("nextBtn"), action);
+        }
+        function bindOnlineNextButton(btn, action) {
+          if (!btn) return;
+          btn.addEventListener("click", function () {
+            if (net.localNextReady) return;
+            sConfirm();
+            net.pendingNextAction = action;
+            net.localNextReady = true;
+            if (!sendOnline({
+              type: "next-ready", protocol: ONLINE_PROTOCOL,
+              matchId: net.matchId, attempt: net.attempt, action: action
+            })) {
+              onlineConnectionClosed(net.session);
+              return;
+            }
+            btn.disabled = true;
+            btn.textContent = "相手を待ってるよ…";
+            updateOnlineStatusElements();
+            maybeAdvanceOnlineNext();
+          });
+        }
+        function maybeAdvanceOnlineNext() {
+          var r = net.remoteNextReady;
+          if (!net.localNextReady || !r ||
+              r.attempt !== net.attempt || r.action !== net.pendingNextAction) return;
+          if (net.role === "host") advanceOnlineNext(net.pendingNextAction);
+          else updateOnlineStatusElements();
+        }
+        function advanceOnlineNext(action) {
+          if (action === "rematch") {
+            net.matchId = randomHex(8);
+            net.attempt = 1;
+            resetOnlineMatch();
+          } else {
+            net.attempt++;
+            if (action === "next") {
+              round++;
+              firstPlayer = 1 - firstPlayer;
+            }
+          }
+          if (!sendOnline({
+            type: "start-attempt", protocol: ONLINE_PROTOCOL,
+            matchId: net.matchId, attempt: net.attempt, action: action,
+            state: onlineStateSnapshot()
+          })) {
+            onlineConnectionClosed(net.session);
+            return;
+          }
+          resetOnlineAttempt();
+          renderScoreboard();
+          startRound();
         }
 
         /* ---------- footer controls ---------- */
