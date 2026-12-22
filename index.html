@@ -132,6 +132,22 @@
       .name-field.p1 input:focus { outline: none; border-color: var(--p1); }
       .name-field.p2 input:focus { outline: none; border-color: var(--p2); }
 
+      .mode-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 18px; }
+      .mode-btn {
+        border: 3px solid rgba(255,255,255,.45); background: rgba(0,0,0,.25); color: #fff;
+        border-radius: 16px; padding: 10px 20px; font-weight: 800; font-size: 1.08rem; min-width: 142px;
+        transition: border-color .12s, background .12s, box-shadow .12s;
+      }
+      .mode-btn .sub { display: block; font-size: .78rem; color: var(--felt-muted); font-weight: 700; margin-top: 2px; }
+      .mode-btn.selected { border-color: var(--gold); background: rgba(245,179,1,.22); box-shadow: 0 0 0 3px rgba(245,179,1,.35); }
+      .level-row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .level-btn {
+        border: 3px solid rgba(255,255,255,.45); background: rgba(0,0,0,.25); color: #fff;
+        border-radius: 999px; padding: 9px 18px; font-weight: 800; font-size: .98rem;
+        transition: border-color .12s, background .12s, box-shadow .12s;
+      }
+      .level-btn.selected { border-color: var(--gold); background: rgba(245,179,1,.22); box-shadow: 0 0 0 3px rgba(245,179,1,.35); }
+
       .rule-chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px; }
       .rule-chips span {
         background: rgba(0,0,0,.28); border: 1.5px solid rgba(255,255,255,.35);
@@ -299,11 +315,12 @@
             <summary>ルール</summary>
             <ul>
               <li>2人ともチップ100枚からスタート。相手のチップを全部奪ったら勝ち！</li>
-              <li>1つの画面を渡し合って遊ぶよ。自分の番に、手（グー・チョキ・パー）と賭け金（1〜10枚）を相手に見えないように選んでね。2人とも選び終わったらReady画面で止まるから、2人で画面を見てから開始ボタンを押してね。</li>
+              <li>2人対戦では1つの画面を渡し合って遊ぶよ。自分の番に、手（グー・チョキ・パー）と賭け金（1〜10枚）を相手に見えないように選んでね。2人とも選び終わったらReady画面で止まるから、2人で画面を見てから開始ボタンを押してね。</li>
               <li>勝負の賭け金は、2人の賭け金のうち<b>大きい方</b>になる。10枚かけると相手も10枚勝負に引きずり込める！</li>
               <li>勝敗が決まったら倍率ルーレット：×1が75%、×2が20%、×5が4%、×10が1%。賭け金×倍率のチップが負けた人から勝った人へ動くよ。プールがあるときは、プール分も上乗せで総取り！</li>
               <li>あいこのときは、その勝負の賭け金（大きい方）がプールに貯まるよ。あいこが続くほどプールが増えて、次に勝った人がプールも全部総取り！</li>
               <li>動くチップは、負けた人の残りチップが上限。全チップ勝負になることもあるよ。</li>
+              <li>COM対戦では1人でCOMと勝負できるよ。COMの手はランダムで、あなたの選んだ手は見ていないよ。「つよい」COMは、あなたの過去の手のクセを少し読んで、勝負どころでは大きく賭けてくる！</li>
             </ul>
           </details>
           <div class="controls">
@@ -328,6 +345,8 @@
         var SPEED = reduced ? 0.25 : 1;
 
         var players, round, firstPlayer, turnPos, choices, lastBet, pool = 0, soundOn = true, busy = false, timers = [];
+        var mode = "2p", comLevel = "normal", handHistory = [];
+        var COM_LEVELS = { weak: "よわい", normal: "ふつう", strong: "つよい" };
 
         function esc(s) {
           return String(s).replace(/[&<>"']/g, function (c) {
@@ -435,31 +454,84 @@
         function newGame(keepNames) {
           clearTimers(); busy = false;
           var names = keepNames && players ? [players[0].name, players[1].name] : ["プレイヤー1", "プレイヤー2"];
+          if (mode === "com") names[1] = comName();
           players = [{ name: names[0], chips: START_CHIPS }, { name: names[1], chips: START_CHIPS }];
-          round = 1; firstPlayer = 0; choices = [null, null]; lastBet = [5, 5]; pool = 0;
+          round = 1; firstPlayer = 0; choices = [null, null]; lastBet = [5, 5]; pool = 0; handHistory = [];
           document.getElementById("history").innerHTML = '<li class="empty">まだ勝負は始まってないよ</li>';
           renderScoreboard();
           showStart();
         }
 
+        function comName() { return "COM（" + COM_LEVELS[comLevel] + "）"; }
+
         function showStart() {
+          var isCom = mode === "com";
+          var nameArea = isCom
+            ? '<label class="name-field p1">あなたの名前<input id="name0" maxlength="8" value="' + esc(players[0].name) + '" autocomplete="off"></label>' +
+              '<div class="name-field p2"><span>COMの強さ</span><div class="level-row">' +
+                ["weak", "normal", "strong"].map(function (lv) {
+                  return '<button type="button" class="level-btn' + (comLevel === lv ? " selected" : "") + '" data-level="' + lv + '" aria-pressed="' + (comLevel === lv) + '">' + COM_LEVELS[lv] + '</button>';
+                }).join("") +
+              '</div></div>'
+            : '<label class="name-field p1">プレイヤー1の名前<input id="name0" maxlength="8" value="' + esc(players[0].name) + '" autocomplete="off"></label>' +
+              '<label class="name-field p2">プレイヤー2の名前<input id="name1" maxlength="8" value="' + esc(players[1].name) + '" autocomplete="off"></label>';
           stage.innerHTML =
             '<div>' +
               '<h1>じゃんけん<br>チップバトル</h1>' +
               '<p class="lead">チップ<b>100枚</b>ずつ持って、じゃんけん勝負！<br>勝った人が、負けた人からチップを奪うよ。</p>' +
-              '<div class="name-row">' +
-                '<label class="name-field p1">プレイヤー1の名前<input id="name0" maxlength="8" value="' + esc(players[0].name) + '" autocomplete="off"></label>' +
-                '<label class="name-field p2">プレイヤー2の名前<input id="name1" maxlength="8" value="' + esc(players[1].name) + '" autocomplete="off"></label>' +
+              '<div class="mode-row" role="group" aria-label="対戦モード">' +
+                '<button type="button" class="mode-btn' + (!isCom ? " selected" : "") + '" id="mode2p" aria-pressed="' + (!isCom) + '">2人対戦<span class="sub">1つの画面を渡し合う</span></button>' +
+                '<button type="button" class="mode-btn' + (isCom ? " selected" : "") + '" id="modeCom" aria-pressed="' + isCom + '">COM対戦<span class="sub">1人でCOMと勝負</span></button>' +
               '</div>' +
+              '<div class="name-row">' + nameArea + '</div>' +
               '<div class="rule-chips"><span>賭け金 1〜10枚</span><span>大きい方で勝負</span><span>倍率 ×1 / ×2 / ×5 / ×10</span><span>あいこはプール総取り！</span></div>' +
               '<button type="button" class="big-btn" id="startBtn">ゲームスタート！</button>' +
-              '<p class="lead" style="margin-top:18px;font-size:.92rem">1つの画面を渡し合って遊んでね。<br>選んだ手と賭け金は、相手には見えないよ。</p>' +
+              '<p class="lead" style="margin-top:18px;font-size:.92rem">' +
+                (isCom
+                  ? 'COMの手はランダムで、あなたの選んだ手は見ていないよ。<br>「つよい」COMは、あなたのクセを読むかも…！'
+                  : '1つの画面を渡し合って遊んでね。<br>選んだ手と賭け金は、相手には見えないよ。') +
+              '</p>' +
             '</div>';
+          function keepTypedNames() {
+            var n0 = document.getElementById("name0");
+            if (n0 && n0.value.trim()) players[0].name = n0.value.trim();
+            var n1 = document.getElementById("name1");
+            if (n1 && n1.value.trim()) players[1].name = n1.value.trim();
+          }
+          document.getElementById("mode2p").addEventListener("click", function () {
+            if (mode === "2p") return;
+            keepTypedNames(); mode = "2p";
+            if (players[0].name === "あなた") players[0].name = "プレイヤー1";
+            if (/^COM/.test(players[1].name)) players[1].name = "プレイヤー2";
+            sClick(); renderScoreboard(); showStart();
+          });
+          document.getElementById("modeCom").addEventListener("click", function () {
+            if (mode === "com") return;
+            keepTypedNames(); mode = "com";
+            if (players[0].name === "プレイヤー1") players[0].name = "あなた";
+            players[1].name = comName();
+            sClick(); renderScoreboard(); showStart();
+          });
+          stage.querySelectorAll(".level-btn").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              comLevel = btn.getAttribute("data-level");
+              players[1].name = comName();
+              stage.querySelectorAll(".level-btn").forEach(function (x) {
+                x.classList.toggle("selected", x === btn);
+                x.setAttribute("aria-pressed", x === btn ? "true" : "false");
+              });
+              sClick(); renderScoreboard();
+            });
+          });
           document.getElementById("startBtn").addEventListener("click", function () {
             var n0 = document.getElementById("name0").value.trim();
-            var n1 = document.getElementById("name1").value.trim();
-            players[0].name = n0 || "プレイヤー1";
-            players[1].name = n1 || "プレイヤー2";
+            players[0].name = n0 || (mode === "com" ? "あなた" : "プレイヤー1");
+            if (mode === "com") players[1].name = comName();
+            else {
+              var n1 = document.getElementById("name1").value.trim();
+              players[1].name = n1 || "プレイヤー2";
+            }
+            handHistory = [];
             renderScoreboard(); sConfirm();
             startRound();
           });
@@ -468,9 +540,43 @@
         function startRound() {
           choices = [null, null];
           turnPos = 0;
-          showPass(currentPlayer());
+          if (mode === "com") showChoice(0);
+          else showPass(currentPlayer());
         }
         function currentPlayer() { return turnPos === 0 ? firstPlayer : 1 - firstPlayer; }
+
+        function comChoice() {
+          function rnd(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+          var hand = HANDS[Math.floor(Math.random() * HANDS.length)].id;
+          // Strong COM sometimes counters the player's most frequent past hand.
+          // handHistory holds only previous rounds, so it never peeks at the current hand.
+          if (comLevel === "strong" && handHistory.length >= 3 && Math.random() < 0.35) {
+            var counts = { gu: 0, choki: 0, pa: 0 };
+            handHistory.forEach(function (h) { counts[h]++; });
+            var most = HANDS[0].id;
+            HANDS.forEach(function (h) { if (counts[h.id] > counts[most]) most = h.id; });
+            HANDS.forEach(function (h) { if (h.beats === most) hand = h.id; });
+          }
+          var my = players[1].chips, opp = players[0].chips, bet;
+          if (comLevel === "weak") {
+            bet = rnd(1, 4);
+            if (pool >= 15 && Math.random() < 0.5) bet = rnd(5, 7);
+          } else if (comLevel === "normal") {
+            var weights = [1, 2, 3, 4, 5, 5, 4, 3, 2, 1], roll = Math.random() * 30;
+            bet = MAX_BET;
+            for (var i = 0; i < weights.length; i++) { roll -= weights[i]; if (roll < 0) { bet = i + 1; break; } }
+            if (pool >= 10) bet = Math.max(bet, rnd(7, 10));
+            else if (pool > 0) bet = Math.min(MAX_BET, bet + rnd(0, 2));
+          } else {
+            if (pool >= 15) bet = MAX_BET;
+            else if (my <= 20 || opp <= 15) bet = rnd(8, 10);
+            else if (my < opp - 30) bet = rnd(8, 10);
+            else if (my > opp + 40) bet = rnd(3, 6);
+            else bet = rnd(5, 9);
+            if (pool > 0 && pool < 15) bet = Math.min(MAX_BET, bet + 2);
+          }
+          return { hand: hand, bet: bet };
+        }
 
         function showPass(idx) {
           var p = players[idx];
@@ -501,11 +607,11 @@
           }).join("");
           stage.innerHTML =
             '<div>' +
-              '<div><span class="turn-banner p' + (idx + 1) + '">' + esc(p.name) + ' の番 ・ ヒミツに選んでね</span></div>' +
+              '<div><span class="turn-banner p' + (idx + 1) + '">' + esc(p.name) + ' の番 ・ ' + (mode === "com" ? "手と賭け金を選んでね" : "ヒミツに選んでね") + '</span></div>' +
               poolBannerHtml() +
               '<p class="choice-label">① どの手を出す？</p>' +
               '<div class="hands" id="hands">' + handBtns + '</div>' +
-              '<p class="choice-label">② 何枚かける？<span class="sub">2人のうち大きい方の賭け金で勝負になるよ</span></p>' +
+              '<p class="choice-label">② 何枚かける？<span class="sub">' + (mode === "com" ? "COMの賭け金と比べて、大きい方で勝負になるよ" : "2人のうち大きい方の賭け金で勝負になるよ") + '</span></p>' +
               '<div class="bet-grid picked" id="betGrid">' + betBtns + '</div>' +
               '<p class="bet-note" id="betNote"></p>' +
               '<button type="button" class="big-btn" id="confirmBtn" disabled>手を選んでね</button>' +
@@ -525,7 +631,7 @@
               stage.querySelectorAll(".hand-btn").forEach(function (x) { x.classList.toggle("selected", x === btn); });
               document.getElementById("hands").classList.add("picked");
               confirmBtn.disabled = false;
-              confirmBtn.textContent = "決定！ 画面を隠す";
+              confirmBtn.textContent = mode === "com" ? "決定！ COMと勝負" : "決定！ 画面を隠す";
             });
           });
           stage.querySelectorAll(".bet-chip").forEach(function (btn) {
@@ -540,7 +646,12 @@
             choices[idx] = { hand: selHand, bet: selBet };
             lastBet[idx] = selBet;
             sConfirm();
-            if (turnPos === 0) { turnPos = 1; showPass(currentPlayer()); }
+            if (mode === "com") {
+              choices[1] = comChoice();
+              handHistory.push(selHand);
+              showReady();
+            }
+            else if (turnPos === 0) { turnPos = 1; showPass(currentPlayer()); }
             else showReady();
           });
         }
@@ -555,7 +666,7 @@
                 duelistHtml(1, "？", "選択済み ✓") +
               '</div>' +
               poolBannerHtml() +
-              '<p class="lead">2人とも選び終わったよ！<br>画面を真ん中に置いて、2人で見てね。</p>' +
+              '<p class="lead">' + (mode === "com" ? "COMも選び終わったよ！<br>準備ができたら開始ボタンを押してね。" : "2人とも選び終わったよ！<br>画面を真ん中に置いて、2人で見てね。") + '</p>' +
               '<button type="button" class="big-btn" id="battleStartBtn">勝負スタート！</button>' +
             '</div>';
           document.getElementById("battleStartBtn").addEventListener("click", function () { sConfirm(); showReveal(); });
@@ -572,7 +683,7 @@
           busy = true;
           stage.innerHTML =
             '<div>' +
-              '<p class="call-text" id="callText" role="status">2人とも画面を見てね</p>' +
+              '<p class="call-text" id="callText" role="status">' + (mode === "com" ? "COMと勝負！" : "2人とも画面を見てね") + '</p>' +
               '<div class="duel">' +
                 duelistHtml(0, "✊", "賭け金 ヒミツ") +
                 '<div class="vs" style="font-weight:800;font-style:italic;font-size:1.3rem">VS</div>' +
